@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StockData } from '../data/stocks';
 import { RefreshCw, Send } from 'lucide-react';
 
@@ -10,56 +10,83 @@ interface AiAnalystProps {
 
 export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isReplying, setIsReplying] = useState(false);
   const [activeTab, setActiveTab] = useState<'insight' | 'technical' | 'chat'>('insight');
   const [userQuery, setUserQuery] = useState('');
+  const [liveInsight, setLiveInsight] = useState(stock.aiInsight);
+  const [provider, setProvider] = useState<'gemini-2.5-flash' | 'live-quant-engine'>('live-quant-engine');
   const [chatLog, setChatLog] = useState<{ role: 'user' | 'ai'; text: string; time: string }[]>([
     {
       role: 'ai',
-      text: `Market brief active for ${stock.symbol} (${stock.name}). Ask any question regarding valuation multiples, catalyst events, or downside risks.`,
+      text: `Market brief active for ${stock.symbol} (${stock.name}) at $${stock.price.toFixed(2)}. Ask any question regarding valuation multiples, catalyst events, or downside risks.`,
       time: 'Now'
     }
   ]);
 
-  const insight = stock.aiInsight;
+  useEffect(() => {
+    setLiveInsight(stock.aiInsight);
+    setChatLog([
+      {
+        role: 'ai',
+        text: `Market brief active for ${stock.symbol} (${stock.name}) at $${stock.price.toFixed(2)}. Ask any question regarding valuation multiples, catalyst events, or downside risks.`,
+        time: 'Now'
+      }
+    ]);
+  }, [stock.symbol, stock.name, stock.aiInsight]);
 
-  const handleGenerateFresh = () => {
+  const insight = liveInsight || stock.aiInsight;
+
+  const handleGenerateFresh = async () => {
     setIsGenerating(true);
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/ai-insight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'analysis', stock }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.insight) setLiveInsight(data.insight);
+        if (data.provider) setProvider(data.provider);
+      }
+    } catch {
+      // Keep current insight
+    } finally {
       setIsGenerating(false);
-    }, 700);
+    }
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userQuery.trim()) return;
+    if (!userQuery.trim() || isReplying) return;
 
     const query = userQuery.trim();
-    const newChat = [...chatLog, { role: 'user' as const, text: query, time: 'Now' }];
-    setChatLog(newChat);
+    setChatLog((prev) => [...prev, { role: 'user', text: query, time: 'Now' }]);
     setUserQuery('');
+    setIsReplying(true);
 
-    setTimeout(() => {
-      let aiReply = '';
-      const q = query.toLowerCase();
-
-      if (q.includes('risk') || q.includes('danger') || q.includes('downside')) {
-        aiReply = `For ${stock.symbol}, primary risk factors include: ${insight.risks.join(
-          ' and '
-        )}. Calculated support level sits at $${insight.technicalLevels.support.toFixed(2)}.`;
-      } else if (q.includes('target') || q.includes('price') || q.includes('buy')) {
-        aiReply = `Consensus algorithmic target for ${stock.symbol} is $${insight.technicalLevels.targetPrice.toFixed(
-          2
-        )} (+${(((insight.technicalLevels.targetPrice - stock.price) / stock.price) * 100).toFixed(
-          1
-        )}% upside). Resistance validation level is $${insight.technicalLevels.resistance.toFixed(2)}.`;
-      } else if (q.includes('pe') || q.includes('valuation') || q.includes('expensive')) {
-        aiReply = `Currently trading at ${stock.peRatio || 'N/A'}x P/E ratio. Premium valuation is supported by sector demand and operating margin expansion.`;
-      } else {
-        aiReply = `Order flow and momentum metrics for ${stock.symbol} indicate ${insight.sentiment} market posture (${insight.sentimentScore}% confidence score). Upside driver: ${insight.catalysts[0]}`;
+    try {
+      const res = await fetch('/api/ai-insight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'chat', stock, question: query }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.provider) setProvider(data.provider);
+        setChatLog((prev) => [
+          ...prev,
+          { role: 'ai', text: data.reply || 'Unable to synthesize response.', time: 'Now' }
+        ]);
       }
-
-      setChatLog((prev) => [...prev, { role: 'ai', text: aiReply, time: 'Now' }]);
-    }, 600);
+    } catch {
+      setChatLog((prev) => [
+        ...prev,
+        { role: 'ai', text: 'Connection interrupted. Please try again.', time: 'Now' }
+      ]);
+    } finally {
+      setIsReplying(false);
+    }
   };
 
   return (
@@ -74,7 +101,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
             </span>
           </div>
           <span className="text-[11px] text-zinc-400 font-mono">
-            Automated Research Synthesis
+            {provider === 'gemini-2.5-flash' ? 'Google Gemini Live LLM' : 'Live Quantitative Synthesis'}
           </span>
         </div>
 
@@ -82,7 +109,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
           onClick={handleGenerateFresh}
           disabled={isGenerating}
           className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition disabled:opacity-50"
-          title="Refresh analysis"
+          title="Refresh analysis from live API"
         >
           <RefreshCw size={11} className={isGenerating ? 'animate-spin' : ''} />
           <span>{isGenerating ? 'Computing' : 'Refresh'}</span>
@@ -116,7 +143,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
           <div className="w-full bg-zinc-800 h-1 rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${
-                insight.sentimentScore > 70 ? 'bg-emerald-400' : 'bg-zinc-400'
+                insight.sentimentScore > 70 ? 'bg-emerald-400' : insight.sentimentScore < 45 ? 'bg-rose-400' : 'bg-zinc-400'
               }`}
               style={{ width: `${insight.sentimentScore}%` }}
             />
@@ -196,7 +223,8 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
                   ${insight.technicalLevels.targetPrice.toFixed(2)}
                 </span>
                 <span className="text-xs text-emerald-400 font-mono font-medium">
-                  (+{(((insight.technicalLevels.targetPrice - stock.price) / stock.price) * 100).toFixed(1)}%)
+                  ({insight.technicalLevels.targetPrice >= stock.price ? '+' : ''}
+                  {(((insight.technicalLevels.targetPrice - stock.price) / stock.price) * 100).toFixed(1)}%)
                 </span>
               </div>
             </div>
@@ -238,6 +266,11 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
                   <p>{c.text}</p>
                 </div>
               ))}
+              {isReplying && (
+                <div className="p-2 text-[11px] text-zinc-500 font-mono">
+                  Synthesizing live response...
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap gap-1 pt-1">
@@ -262,7 +295,8 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
               />
               <button
                 type="submit"
-                className="bg-zinc-100 hover:bg-white text-zinc-900 p-1.5 rounded-lg transition"
+                disabled={isReplying}
+                className="bg-zinc-100 hover:bg-white text-zinc-900 p-1.5 rounded-lg transition disabled:opacity-50"
               >
                 <Send size={13} />
               </button>

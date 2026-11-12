@@ -3,15 +3,26 @@
 import React from 'react';
 import { MARKET_INDICES } from '../data/stocks';
 
+export interface IndexQuote {
+  symbol: string;
+  value: string;
+  change: string;
+  percent: string;
+  up: boolean;
+}
+
 interface TickerTapeProps {
+  indices?: IndexQuote[];
   onSelectTicker?: (symbol: string) => void;
 }
 
-export const TickerTape: React.FC<TickerTapeProps> = ({ onSelectTicker }) => {
+export const TickerTape: React.FC<TickerTapeProps> = ({ indices, onSelectTicker }) => {
+  const items = indices && indices.length > 0 ? indices : MARKET_INDICES;
+
   return (
     <div className="bg-[#09090b] border-b border-zinc-800/60 overflow-x-auto no-scrollbar py-1.5 px-4">
       <div className="flex items-center gap-5 min-w-max text-xs font-mono">
-        {MARKET_INDICES.map((idx, i) => (
+        {items.map((idx, i) => (
           <div
             key={i}
             onClick={() => onSelectTicker && onSelectTicker(idx.symbol)}

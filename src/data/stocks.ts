@@ -42,6 +42,7 @@ export interface NewsItem {
   sentiment: 'Bullish' | 'Bearish' | 'Neutral';
   score: number;
   summary: string;
+  url?: string;
 }
 
 export const INITIAL_STOCKS: Record<string, StockData> = {
