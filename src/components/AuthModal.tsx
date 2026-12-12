@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Check, LogOut } from 'lucide-react';
+import { X, Check, LogOut, Sparkles } from 'lucide-react';
+
+export type PlanTier = 'starter' | 'pro' | 'enterprise';
+export type AuthFlowMode = 'signin' | 'signup';
 
 export interface UserProfile {
   displayName: string;
@@ -10,15 +13,38 @@ export interface UserProfile {
   twoFactorEnabled: boolean;
 }
 
-export type PlanTier = 'starter' | 'pro' | 'enterprise';
+interface StoredAccount {
+  displayName: string;
+  email: string;
+  password: string;
+  plan: PlanTier;
+  twoFactorEnabled: boolean;
+}
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: UserProfile;
   activePlan: PlanTier;
-  onUpdateUser: (next: UserProfile) => void;
+  initialFlow?: AuthFlowMode;
+  preselectedPlan?: PlanTier;
+  onAuthSuccess: (
+    user: UserProfile,
+    plan: PlanTier,
+    mode: 'signin' | 'signup' | 'demo' | 'update'
+  ) => void;
+  onSignOut: () => void;
 }
+
+const ACCOUNTS_STORAGE_KEY = 'pulsetrade_accounts_v2';
+
+const DEMO_ACCOUNT: StoredAccount = {
+  displayName: 'Demo Investor',
+  email: 'investor@pulsetrade.ai',
+  password: 'demo1234',
+  plan: 'pro',
+  twoFactorEnabled: true,
+};
 
 const PLAN_LABELS: Record<PlanTier, string> = {
   starter: 'STARTER FREE',
@@ -26,17 +52,50 @@ const PLAN_LABELS: Record<PlanTier, string> = {
   enterprise: 'B2B ENTERPRISE',
 };
 
+function readStoredAccounts(): StoredAccount[] {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+    const parsed: StoredAccount[] = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? parsed : [];
+    const hasDemo = list.some(
+      (acc) => acc.email.toLowerCase() === DEMO_ACCOUNT.email.toLowerCase()
+    );
+    if (!hasDemo) {
+      const seeded = [DEMO_ACCOUNT, ...list];
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    return list;
+  } catch {
+    return [DEMO_ACCOUNT];
+  }
+}
+
+function writeStoredAccounts(accounts: StoredAccount[]) {
+  try {
+    localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accounts));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   onClose,
   user,
   activePlan,
-  onUpdateUser,
+  initialFlow = 'signin',
+  preselectedPlan,
+  onAuthSuccess,
+  onSignOut,
 }) => {
   const [mode, setMode] = useState<'profile' | 'security'>('profile');
-  const [authFlow, setAuthFlow] = useState<'signin' | 'signup'>('signin');
-  const [userName, setUserName] = useState(user.displayName);
-  const [userEmail, setUserEmail] = useState(user.email);
+  const [authFlow, setAuthFlow] = useState<AuthFlowMode>(initialFlow);
+  const [selectedSignupPlan, setSelectedSignupPlan] = useState<PlanTier>(
+    preselectedPlan || 'starter'
+  );
+  const [userName, setUserName] = useState(user.signedIn ? user.displayName : '');
+  const [userEmail, setUserEmail] = useState(user.signedIn ? user.email : '');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -52,18 +111,135 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
+  const handleSignIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    const emailClean = userEmail.trim().toLowerCase();
+    if (!emailClean.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+
+    const accounts = readStoredAccounts();
+    const matched = accounts.find(
+      (acc) => acc.email.toLowerCase() === emailClean && acc.password === password
+    );
+
+    if (!matched) {
+      setAuthError('Invalid email or password. Try again or create an account.');
+      return;
+    }
+
+    setAuthError(null);
+    onAuthSuccess(
+      {
+        displayName: matched.displayName,
+        email: matched.email,
+        signedIn: true,
+        twoFactorEnabled: matched.twoFactorEnabled,
+      },
+      matched.plan,
+      'signin'
+    );
+    setPassword('');
+    onClose();
+  };
+
+  const handleSignUp = (e: React.FormEvent) => {
+    e.preventDefault();
+    const nameClean = userName.trim();
+    const emailClean = userEmail.trim();
+
+    if (nameClean.length < 2) {
+      setAuthError('Please enter your full name.');
+      return;
+    }
+    if (!emailClean.includes('@')) {
+      setAuthError('Please enter a valid email address.');
+      return;
+    }
+    if (password.length < 6) {
+      setAuthError('Password must be at least 6 characters.');
+      return;
+    }
+
+    const accounts = readStoredAccounts();
+    const exists = accounts.some(
+      (acc) => acc.email.toLowerCase() === emailClean.toLowerCase()
+    );
+    if (exists) {
+      setAuthError('An account with this email already exists. Please log in.');
+      return;
+    }
+
+    const newAccount: StoredAccount = {
+      displayName: nameClean,
+      email: emailClean,
+      password,
+      plan: selectedSignupPlan,
+      twoFactorEnabled: true,
+    };
+
+    writeStoredAccounts([...accounts, newAccount]);
+    setAuthError(null);
+    onAuthSuccess(
+      {
+        displayName: newAccount.displayName,
+        email: newAccount.email,
+        signedIn: true,
+        twoFactorEnabled: true,
+      },
+      selectedSignupPlan,
+      'signup'
+    );
+    setPassword('');
+    onClose();
+  };
+
+  const handleInstantDemo = () => {
+    readStoredAccounts();
+    setAuthError(null);
+    onAuthSuccess(
+      {
+        displayName: DEMO_ACCOUNT.displayName,
+        email: DEMO_ACCOUNT.email,
+        signedIn: true,
+        twoFactorEnabled: DEMO_ACCOUNT.twoFactorEnabled,
+      },
+      DEMO_ACCOUNT.plan,
+      'demo'
+    );
+    onClose();
+  };
+
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!userName.trim() || !userEmail.includes('@')) {
       setAuthError('Please enter a valid name and email address.');
       return;
     }
+
+    const accounts = readStoredAccounts();
+    const updatedAccounts = accounts.map((acc) =>
+      acc.email.toLowerCase() === user.email.toLowerCase()
+        ? {
+            ...acc,
+            displayName: userName.trim(),
+            email: userEmail.trim(),
+          }
+        : acc
+    );
+    writeStoredAccounts(updatedAccounts);
+
     setAuthError(null);
-    onUpdateUser({
-      ...user,
-      displayName: userName.trim(),
-      email: userEmail.trim(),
-    });
+    onAuthSuccess(
+      {
+        ...user,
+        displayName: userName.trim(),
+        email: userEmail.trim(),
+      },
+      activePlan,
+      'update'
+    );
     setSavedSuccess(true);
     setTimeout(() => {
       setSavedSuccess(false);
@@ -71,43 +247,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, 600);
   };
 
-  const handleSignInOrUp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userEmail.includes('@')) {
-      setAuthError('Please enter a valid email address.');
-      return;
-    }
-    if (password.length < 4) {
-      setAuthError('Password must be at least 4 characters.');
-      return;
-    }
-    const resolvedName =
-      authFlow === 'signup'
-        ? userName.trim() || userEmail.split('@')[0]
-        : userName.trim() || userEmail.split('@')[0];
+  const handleToggle2FA = () => {
+    const nextTwoFactor = !user.twoFactorEnabled;
+    const accounts = readStoredAccounts();
+    const updatedAccounts = accounts.map((acc) =>
+      acc.email.toLowerCase() === user.email.toLowerCase()
+        ? { ...acc, twoFactorEnabled: nextTwoFactor }
+        : acc
+    );
+    writeStoredAccounts(updatedAccounts);
 
-    setAuthError(null);
-    onUpdateUser({
-      ...user,
-      displayName: resolvedName,
-      email: userEmail.trim(),
-      signedIn: true,
-    });
-    setPassword('');
-    onClose();
-  };
-
-  const handleSignOut = () => {
-    onUpdateUser({
-      ...user,
-      signedIn: false,
-    });
+    onAuthSuccess(
+      {
+        ...user,
+        twoFactorEnabled: nextTwoFactor,
+      },
+      activePlan,
+      'update'
+    );
   };
 
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -116,9 +279,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80 mb-4">
           <div>
             <h3 className="text-sm font-semibold text-white">
-              {user.signedIn ? 'Account Settings' : 'Sign In to PulseTrade'}
+              {user.signedIn
+                ? 'Account Settings'
+                : authFlow === 'signin'
+                ? 'Log in to PulseTrade'
+                : 'Create your PulseTrade account'}
             </h3>
-            <span className="text-[11px] text-zinc-400 font-mono">BetterAuth Session Protocol</span>
+            <span className="text-[11px] text-zinc-400 font-mono">
+              BetterAuth Session Protocol
+            </span>
           </div>
           <button
             type="button"
@@ -139,10 +308,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   setAuthError(null);
                 }}
                 className={`flex-1 py-1 rounded transition text-[11px] ${
-                  authFlow === 'signin' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                  authFlow === 'signin'
+                    ? 'bg-zinc-800 text-white font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Sign In
+                Log in
               </button>
               <button
                 type="button"
@@ -151,15 +322,87 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   setAuthError(null);
                 }}
                 className={`flex-1 py-1 rounded transition text-[11px] ${
-                  authFlow === 'signup' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                  authFlow === 'signup'
+                    ? 'bg-zinc-800 text-white font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                Create Account
+                Sign up
               </button>
             </div>
 
-            <form onSubmit={handleSignInOrUp} className="space-y-3 text-xs">
-              {authFlow === 'signup' && (
+            {authFlow === 'signin' ? (
+              <form onSubmit={handleSignIn} className="space-y-3 text-xs">
+                <div>
+                  <label className="text-zinc-400 block mb-1">Email</label>
+                  <input
+                    type="email"
+                    placeholder="investor@pulsetrade.ai"
+                    value={userEmail}
+                    onChange={(e) => setUserEmail(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="text-zinc-400 block mb-1">Password</label>
+                  <input
+                    type="password"
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
+                    required
+                  />
+                </div>
+
+                {authError && (
+                  <p className="text-rose-400 text-[11px] font-mono leading-snug">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  className="w-full py-2 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition"
+                >
+                  Log in
+                </button>
+
+                <div className="relative py-1 flex items-center">
+                  <div className="flex-grow border-t border-zinc-800" />
+                  <span className="flex-shrink mx-2 text-[10px] font-mono text-zinc-500 uppercase">
+                    or
+                  </span>
+                  <div className="flex-grow border-t border-zinc-800" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleInstantDemo}
+                  className="w-full py-2 px-3 rounded-lg border border-zinc-700/80 bg-zinc-900/70 hover:bg-zinc-800 text-zinc-200 font-medium transition flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles size={13} className="text-emerald-400" />
+                  <span>Continue with Instant Demo Account</span>
+                </button>
+
+                <p className="text-center text-[11px] text-zinc-400 pt-1">
+                  Don&apos;t have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthFlow('signup');
+                      setAuthError(null);
+                    }}
+                    className="text-white hover:underline font-medium"
+                  >
+                    Sign up
+                  </button>
+                </p>
+              </form>
+            ) : (
+              <form onSubmit={handleSignUp} className="space-y-3 text-xs">
                 <div>
                   <label className="text-zinc-400 block mb-1">Full Name</label>
                   <input
@@ -171,52 +414,93 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                   />
                 </div>
-              )}
 
-              <div>
-                <label className="text-zinc-400 block mb-1">Email</label>
-                <input
-                  type="email"
-                  placeholder="investor@pulsetrade.ai"
-                  value={userEmail}
-                  onChange={(e) => setUserEmail(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
-                  required
-                />
-              </div>
+                <div>
+                  <label className="text-zinc-400 block mb-1">Email</label>
+                  <input
+                    type="email"
+                    placeholder="you@domain.com"
+                    value={userEmail}
+                    onChange={(e) => setUserEmail(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
+                    required
+                  />
+                </div>
 
-              <div>
-                <label className="text-zinc-400 block mb-1">Password</label>
-                <input
-                  type="password"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
-                  required
-                />
-              </div>
+                <div>
+                  <label className="text-zinc-400 block mb-1">Password</label>
+                  <input
+                    type="password"
+                    placeholder="Minimum 6 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white font-mono focus:outline-none focus:border-zinc-600"
+                    required
+                  />
+                </div>
 
-              {authError && (
-                <p className="text-rose-400 text-[11px] font-mono">{authError}</p>
-              )}
+                <div>
+                  <label className="text-zinc-400 block mb-1">Select Plan</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSignupPlan('starter')}
+                      className={`p-2 rounded-lg border text-left transition ${
+                        selectedSignupPlan === 'starter'
+                          ? 'bg-zinc-800 border-zinc-400 text-white'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <span className="font-medium block text-[11px]">Starter</span>
+                      <span className="font-mono text-[10px] text-zinc-400">$0/mo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSignupPlan('pro')}
+                      className={`p-2 rounded-lg border text-left transition ${
+                        selectedSignupPlan === 'pro' || selectedSignupPlan === 'enterprise'
+                          ? 'bg-zinc-800 border-zinc-400 text-white'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <span className="font-medium block text-[11px]">
+                        {selectedSignupPlan === 'enterprise' ? 'B2B API' : 'Pro Trader'}
+                      </span>
+                      <span className="font-mono text-[10px] text-emerald-400">
+                        {selectedSignupPlan === 'enterprise' ? '$99/mo' : '$19/mo'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
 
-              <div className="pt-1 flex gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 py-1.5 px-3 rounded-lg border border-zinc-800 text-zinc-400 hover:text-white transition"
-                >
-                  Cancel
-                </button>
+                {authError && (
+                  <p className="text-rose-400 text-[11px] font-mono leading-snug">
+                    {authError}
+                  </p>
+                )}
+
                 <button
                   type="submit"
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition"
+                  className="w-full py-2 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition"
                 >
-                  {authFlow === 'signin' ? 'Sign In' : 'Create Account'}
+                  Create Account
                 </button>
-              </div>
-            </form>
+
+                <p className="text-center text-[11px] text-zinc-400 pt-1">
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthFlow('signin');
+                      setAuthError(null);
+                    }}
+                    className="text-white hover:underline font-medium"
+                  >
+                    Log in
+                  </button>
+                </p>
+              </form>
+            )}
           </div>
         ) : (
           <>
@@ -225,7 +509,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 onClick={() => setMode('profile')}
                 className={`flex-1 py-1 rounded transition text-[11px] ${
-                  mode === 'profile' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                  mode === 'profile'
+                    ? 'bg-zinc-800 text-white font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Profile
@@ -234,7 +520,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="button"
                 onClick={() => setMode('security')}
                 className={`flex-1 py-1 rounded transition text-[11px] ${
-                  mode === 'security' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                  mode === 'security'
+                    ? 'bg-zinc-800 text-white font-medium'
+                    : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 Security &amp; 2FA
@@ -265,7 +553,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
                 <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-lg p-2.5 flex items-center justify-between">
                   <span className="text-zinc-400">Subscription Tier</span>
-                  <span className="font-mono text-emerald-400 font-medium">{PLAN_LABELS[activePlan]}</span>
+                  <span className="font-mono text-emerald-400 font-medium">
+                    {PLAN_LABELS[activePlan]}
+                  </span>
                 </div>
 
                 {authError && (
@@ -275,12 +565,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <div className="pt-1 flex gap-2">
                   <button
                     type="button"
-                    onClick={handleSignOut}
+                    onClick={onSignOut}
                     className="py-1.5 px-3 rounded-lg border border-zinc-800 text-zinc-400 hover:text-rose-400 hover:border-rose-500/30 transition inline-flex items-center gap-1"
-                    title="Sign out"
+                    title="Log out"
                   >
                     <LogOut size={12} />
-                    <span>Sign Out</span>
+                    <span>Log Out</span>
                   </button>
                   <button
                     type="submit"
@@ -303,17 +593,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <div className="space-y-3.5 text-xs">
                 <div className="p-3 bg-zinc-900/60 border border-zinc-800/60 rounded-lg flex items-center justify-between">
                   <div>
-                    <span className="text-white block font-medium">Two-Factor Authentication</span>
-                    <span className="text-zinc-400 text-[10px]">TOTP Authenticator</span>
+                    <span className="text-white block font-medium">
+                      Two-Factor Authentication
+                    </span>
+                    <span className="text-zinc-400 text-[10px]">
+                      TOTP Authenticator
+                    </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() =>
-                      onUpdateUser({
-                        ...user,
-                        twoFactorEnabled: !user.twoFactorEnabled,
-                      })
-                    }
+                    onClick={handleToggle2FA}
                     className={`px-2 py-0.5 rounded font-mono text-[10px] transition ${
                       user.twoFactorEnabled
                         ? 'bg-zinc-800 text-emerald-400 font-medium'
@@ -325,7 +614,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 <div className="p-2.5 bg-zinc-900/40 border border-zinc-800/50 rounded-lg space-y-1">
-                  <span className="text-zinc-400 block text-[10px] uppercase font-mono">BetterAuth Session ID</span>
+                  <span className="text-zinc-400 block text-[10px] uppercase font-mono">
+                    BetterAuth Session ID
+                  </span>
                   <div className="font-mono text-[10px] text-zinc-300 truncate">
                     bt_sess_9f81a74e0d9b4312c8e90a612dfa8b92
                   </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, User, Layers, PieChart, Sparkles, Newspaper, Tag, BookOpen } from 'lucide-react';
+import { Search, User, Layers, PieChart, Sparkles, Newspaper, Tag, BookOpen, LogOut } from 'lucide-react';
 
 interface SearchResult {
   symbol: string;
@@ -18,6 +18,9 @@ interface NavbarProps {
   onSelectGlobalSymbol?: (symbol: string) => void;
   openPortfolioModal: () => void;
   openAuthModal: () => void;
+  onGoHome?: () => void;
+  onSignOut?: () => void;
+  userDisplayName?: string;
   userInitials?: string;
   isSignedIn?: boolean;
 }
@@ -30,6 +33,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectGlobalSymbol,
   openPortfolioModal,
   openAuthModal,
+  onGoHome,
+  onSignOut,
+  userDisplayName,
   userInitials,
   isSignedIn = true
 }) => {
@@ -41,10 +47,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const tabs = [
     { id: 'terminal', label: 'Terminal', icon: Layers },
     { id: 'portfolio', label: 'Portfolio', icon: PieChart },
-    { id: 'ai', label: 'Intelligence', icon: Sparkles },
+    { id: 'ai', label: 'AI Copilot', icon: Sparkles },
     { id: 'news', label: 'News Wire', icon: Newspaper },
-    { id: 'pricing', label: 'Plans & BMC', icon: Tag },
-    { id: 'proposal', label: 'Overview', icon: BookOpen }
+    { id: 'pricing', label: 'Billing & Plans', icon: Tag },
+    { id: 'proposal', label: 'Company', icon: BookOpen }
   ] as const;
 
   useEffect(() => {
@@ -92,8 +98,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Brand Logo */}
         <div className="flex items-center gap-4 sm:gap-8">
           <div
-            onClick={() => setActiveTab('terminal')}
+            onClick={() => (onGoHome ? onGoHome() : setActiveTab('terminal'))}
             className="flex items-center gap-2 cursor-pointer select-none"
+            title="Back to Home"
           >
             <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900 font-black text-xs sm:text-sm tracking-tighter">
               P
@@ -196,16 +203,32 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span>+ Trade</span>
           </button>
 
-          {/* Account Icon */}
+          {/* Account Button */}
           <button
             onClick={openAuthModal}
-            className="flex items-center gap-1.5 p-1 text-zinc-400 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
-            title={isSignedIn ? 'Account Settings' : 'Sign In'}
+            className="flex items-center gap-1.5 p-1 sm:pr-2 text-zinc-400 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
+            title={isSignedIn ? 'Account Settings' : 'Log in'}
           >
             <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700/60 flex items-center justify-center text-[10px] text-zinc-200 font-mono font-semibold">
               {isSignedIn && userInitials ? userInitials : <User size={12} />}
             </div>
+            {isSignedIn && userDisplayName && (
+              <span className="hidden sm:inline text-xs text-zinc-300 font-medium">
+                {userDisplayName.split(/\s+/)[0]}
+              </span>
+            )}
           </button>
+
+          {isSignedIn && onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="hidden sm:inline-flex items-center justify-center p-1.5 text-zinc-500 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
+              title="Log out"
+            >
+              <LogOut size={13} />
+            </button>
+          )}
         </div>
       </div>
 

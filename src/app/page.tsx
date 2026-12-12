@@ -10,7 +10,8 @@ import { AiAnalyst } from '../components/AiAnalyst';
 import { PortfolioTracker, Position } from '../components/PortfolioTracker';
 import { TradeModal } from '../components/TradeModal';
 import { AlertModal, PriceAlert } from '../components/AlertModal';
-import { AuthModal, UserProfile, PlanTier } from '../components/AuthModal';
+import { AuthModal, UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
+import { LandingPage } from '../components/LandingPage';
 import { NewsSentimentFeed } from '../components/NewsSentimentFeed';
 import { PricingSection } from '../components/PricingSection';
 import { ProposalView } from '../components/ProposalView';
@@ -27,7 +28,7 @@ const DEFAULT_POSITIONS: Position[] = [
 const DEFAULT_USER: UserProfile = {
   displayName: 'Investor Account',
   email: 'investor@pulsetrade.ai',
-  signedIn: true,
+  signedIn: false,
   twoFactorEnabled: true,
 };
 
@@ -38,6 +39,7 @@ const PLAN_NAMES: Record<PlanTier, string> = {
 };
 
 export default function Home() {
+  const [viewMode, setViewMode] = useState<'landing' | 'app'>('landing');
   const [activeTab, setActiveTab] = useState<'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing' | 'proposal'>('terminal');
   const [stocks, setStocks] = useState<Record<string, StockData>>(INITIAL_STOCKS);
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
@@ -49,6 +51,8 @@ export default function Home() {
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authInitialFlow, setAuthInitialFlow] = useState<AuthFlowMode>('signin');
+  const [authPreselectedPlan, setAuthPreselectedPlan] = useState<PlanTier | undefined>(undefined);
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
   const [dataSource, setDataSource] = useState<string>('connecting...');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -90,7 +94,7 @@ export default function Home() {
         const savedPositions = localStorage.getItem('pulsetrade_positions');
         const savedAlerts = localStorage.getItem('pulsetrade_alerts');
         const savedPlan = localStorage.getItem('pulsetrade_plan') as PlanTier | null;
-        const savedUser = localStorage.getItem('pulsetrade_user');
+        const savedUser = localStorage.getItem('pulsetrade_session_v2');
 
         if (savedStars) setStarredSymbols(JSON.parse(savedStars));
         if (savedPositions) setPositions(JSON.parse(savedPositions));
@@ -98,7 +102,13 @@ export default function Home() {
         if (savedPlan && (savedPlan === 'starter' || savedPlan === 'pro' || savedPlan === 'enterprise')) {
           setActivePlan(savedPlan);
         }
-        if (savedUser) setUserProfile(JSON.parse(savedUser));
+        if (savedUser) {
+          const parsedUser: UserProfile = JSON.parse(savedUser);
+          setUserProfile(parsedUser);
+          if (parsedUser.signedIn) {
+            setViewMode('app');
+          }
+        }
       } catch {
         // Ignore storage errors
       } finally {
@@ -149,7 +159,7 @@ export default function Home() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      localStorage.setItem('pulsetrade_user', JSON.stringify(userProfile));
+      localStorage.setItem('pulsetrade_session_v2', JSON.stringify(userProfile));
     } catch {
       // Ignore storage errors
     }
@@ -333,6 +343,67 @@ export default function Home() {
     showToast(`Active tier switched to ${PLAN_NAMES[plan]}`);
   };
 
+  const openLogin = () => {
+    setAuthInitialFlow('signin');
+    setAuthPreselectedPlan(undefined);
+    setIsAuthModalOpen(true);
+  };
+
+  const openSignup = (plan?: PlanTier) => {
+    setAuthInitialFlow('signup');
+    setAuthPreselectedPlan(plan);
+    setIsAuthModalOpen(true);
+  };
+
+  const handleTryDemo = () => {
+    setUserProfile({
+      displayName: 'Demo Investor',
+      email: 'investor@pulsetrade.ai',
+      signedIn: true,
+      twoFactorEnabled: true,
+    });
+    setActivePlan('pro');
+    setActiveTab('terminal');
+    setViewMode('app');
+    showToast('Signed in with Demo Investor account');
+  };
+
+  const handleSignOut = () => {
+    setUserProfile((prev) => ({ ...prev, signedIn: false }));
+    setIsAuthModalOpen(false);
+    setViewMode('landing');
+    showToast('Signed out of PulseTrade');
+  };
+
+  const handleAuthSuccess = (
+    nextUser: UserProfile,
+    nextPlan: PlanTier,
+    mode: 'signin' | 'signup' | 'demo' | 'update'
+  ) => {
+    setUserProfile(nextUser);
+    setActivePlan(nextPlan);
+    if (mode !== 'update') {
+      setViewMode('app');
+    }
+    if (mode === 'signup') {
+      showToast(`Welcome, ${nextUser.displayName}! Account created.`);
+    } else if (mode === 'signin') {
+      showToast(`Welcome back, ${nextUser.displayName}`);
+    } else if (mode === 'demo') {
+      showToast('Signed in with Demo Investor account');
+    } else {
+      showToast('Account settings updated');
+    }
+  };
+
+  const handleEnterTerminal = (sym?: string) => {
+    if (sym) {
+      handleSelectGlobalSymbol(sym);
+    }
+    setActiveTab('terminal');
+    setViewMode('app');
+  };
+
   const userInitials = userProfile.displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -350,28 +421,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#09090b] text-zinc-100 font-sans selection:bg-zinc-700 selection:text-white">
-      {/* Top Navigation */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        searchQuery={searchQuery}
-        setSearchQuery={setSearchQuery}
-        onSelectGlobalSymbol={handleSelectGlobalSymbol}
-        openPortfolioModal={() => setIsTradeModalOpen(true)}
-        openAuthModal={() => setIsAuthModalOpen(true)}
-        userInitials={userInitials}
-        isSignedIn={userProfile.signedIn}
-      />
-
-      {/* Live Ticker Ribbon */}
-      <TickerTape
-        indices={indices}
-        onSelectTicker={(sym) => {
-          if (stocks[sym]) setSelectedSymbol(sym);
-        }}
-      />
-
-      {/* Toast Alert */}
+      {/* Global Toast Notification */}
       {toastMessage && (
         <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-[#18181c] border border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg max-w-[calc(100vw-1.5rem)]">
           <Bell size={13} className="text-emerald-400 flex-shrink-0" />
@@ -379,8 +429,50 @@ export default function Home() {
         </div>
       )}
 
-      {/* Main Container */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-6 space-y-3 sm:space-y-4">
+      {viewMode === 'landing' ? (
+        <LandingPage
+          stocks={stocks}
+          indices={indices}
+          isSignedIn={userProfile.signedIn}
+          userDisplayName={userProfile.displayName}
+          activePlan={activePlan}
+          onOpenLogin={openLogin}
+          onOpenSignup={openSignup}
+          onTryDemo={handleTryDemo}
+          onEnterTerminal={handleEnterTerminal}
+          onSignOut={handleSignOut}
+        />
+      ) : (
+        <>
+          {/* Top Navigation */}
+          <Navbar
+            activeTab={activeTab}
+            setActiveTab={setActiveTab}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+            onSelectGlobalSymbol={handleSelectGlobalSymbol}
+            openPortfolioModal={() => setIsTradeModalOpen(true)}
+            openAuthModal={() => {
+              setAuthInitialFlow('signin');
+              setIsAuthModalOpen(true);
+            }}
+            onGoHome={() => setViewMode('landing')}
+            onSignOut={handleSignOut}
+            userDisplayName={userProfile.displayName}
+            userInitials={userInitials}
+            isSignedIn={userProfile.signedIn}
+          />
+
+          {/* Live Ticker Ribbon */}
+          <TickerTape
+            indices={indices}
+            onSelectTicker={(sym) => {
+              if (stocks[sym]) setSelectedSymbol(sym);
+            }}
+          />
+
+          {/* Main Container */}
+          <main className="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-6 space-y-3 sm:space-y-4">
         {/* VIEW 1: TERMINAL */}
         {activeTab === 'terminal' && (
           <div className="space-y-3 sm:space-y-4 animate-fadeIn">
@@ -690,20 +782,6 @@ export default function Home() {
         />
       )}
 
-      {/* Auth Modal */}
-      {isAuthModalOpen && (
-        <AuthModal
-          isOpen={isAuthModalOpen}
-          onClose={() => setIsAuthModalOpen(false)}
-          user={userProfile}
-          activePlan={activePlan}
-          onUpdateUser={(next) => {
-            setUserProfile(next);
-            showToast(next.signedIn ? `Signed in as ${next.displayName}` : 'Signed out');
-          }}
-        />
-      )}
-
       {/* Minimal Footer */}
       <footer className="mt-auto border-t border-zinc-800/60 bg-[#09090b] py-3 text-xs text-zinc-500">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-[11px]">
@@ -712,16 +790,35 @@ export default function Home() {
             <span>• Innovation &amp; Entrepreneurship</span>
           </div>
           <div className="flex items-center gap-3">
+            <button onClick={() => setViewMode('landing')} className="hover:text-zinc-300 transition">
+              Home
+            </button>
             <button onClick={() => setActiveTab('proposal')} className="hover:text-zinc-300 transition">
-              Proposal
+              Company
             </button>
             <button onClick={() => setActiveTab('pricing')} className="hover:text-zinc-300 transition">
-              BMC
+              Billing &amp; BMC
             </button>
-            <span className="font-mono text-zinc-400">v2.2 Production</span>
+            <span className="font-mono text-zinc-400">v2.3 Production</span>
           </div>
         </div>
       </footer>
+        </>
+      )}
+
+      {/* Global Auth Modal (works from both Landing Page and Dashboard) */}
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          user={userProfile}
+          activePlan={activePlan}
+          initialFlow={authInitialFlow}
+          preselectedPlan={authPreselectedPlan}
+          onAuthSuccess={handleAuthSuccess}
+          onSignOut={handleSignOut}
+        />
+      )}
     </div>
   );
 }
