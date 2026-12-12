@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MARKET_NEWS, NewsItem } from '../data/stocks';
 import { RefreshCw, ExternalLink } from 'lucide-react';
 
@@ -18,7 +18,7 @@ export const NewsSentimentFeed: React.FC<NewsSentimentFeedProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [filterByStock, setFilterByStock] = useState<boolean>(false);
 
-  const loadNews = useCallback(async () => {
+  const handleManualRefresh = async () => {
     setIsLoading(true);
     try {
       const qs = filterByStock && selectedSymbol ? `?symbol=${encodeURIComponent(selectedSymbol)}` : '';
@@ -35,11 +35,30 @@ export const NewsSentimentFeed: React.FC<NewsSentimentFeedProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [filterByStock, selectedSymbol]);
+  };
 
   useEffect(() => {
-    loadNews();
-  }, [loadNews]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const qs = filterByStock && selectedSymbol ? `?symbol=${encodeURIComponent(selectedSymbol)}` : '';
+        const res = await fetch(`/api/news${qs}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (!cancelled && Array.isArray(data.news) && data.news.length > 0) {
+            setNews(data.news);
+            setSource(data.source || 'live');
+          }
+        }
+      } catch {
+        // Keep fallback news
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filterByStock, selectedSymbol]);
 
   return (
     <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-4 sm:p-5">
@@ -65,7 +84,7 @@ export const NewsSentimentFeed: React.FC<NewsSentimentFeedProps> = ({
             </button>
           )}
           <button
-            onClick={loadNews}
+            onClick={handleManualRefresh}
             disabled={isLoading}
             className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition disabled:opacity-50"
             title="Refresh live news"

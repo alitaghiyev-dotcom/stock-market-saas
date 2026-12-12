@@ -18,6 +18,8 @@ interface NavbarProps {
   onSelectGlobalSymbol?: (symbol: string) => void;
   openPortfolioModal: () => void;
   openAuthModal: () => void;
+  userInitials?: string;
+  isSignedIn?: boolean;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -27,7 +29,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   setSearchQuery,
   onSelectGlobalSymbol,
   openPortfolioModal,
-  openAuthModal
+  openAuthModal,
+  userInitials,
+  isSignedIn = true
 }) => {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [showDropdown, setShowDropdown] = useState(false);
@@ -46,26 +50,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
-      setSearchResults([]);
       return;
     }
 
+    let cancelled = false;
     const timer = setTimeout(async () => {
       setIsSearching(true);
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-        if (res.ok) {
+        if (!cancelled && res.ok) {
           const data = await res.json();
           setSearchResults(data.results || []);
         }
       } catch {
-        setSearchResults([]);
+        if (!cancelled) setSearchResults([]);
       } finally {
-        setIsSearching(false);
+        if (!cancelled) setIsSearching(false);
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   useEffect(() => {
@@ -130,14 +137,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               value={searchQuery}
               onFocus={() => setShowDropdown(true)}
               onChange={(e) => {
-                setSearchQuery(e.target.value);
+                const val = e.target.value;
+                setSearchQuery(val);
+                if (val.trim().length < 2) {
+                  setSearchResults([]);
+                }
                 setShowDropdown(true);
               }}
               className="w-full bg-zinc-900/70 border border-zinc-800 rounded-lg pl-6 sm:pl-8 pr-2 sm:pr-3 py-1 text-[11px] sm:text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600 font-mono transition"
             />
 
             {showDropdown && searchQuery.trim().length >= 2 && (
-              <div className="absolute right-0 sm:left-0 mt-1.5 w-64 sm:w-72 bg-[#141417] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-50">
+              <div className="absolute right-0 sm:left-0 mt-1.5 w-[min(18rem,calc(100vw-1.5rem))] bg-[#141417] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-50">
                 <div className="px-3 py-1.5 border-b border-zinc-800/80 flex items-center justify-between text-[10px] font-mono text-zinc-500">
                   <span>GLOBAL MARKET SEARCH</span>
                   <span>{isSearching ? 'Searching...' : `${searchResults.length} found`}</span>
@@ -189,10 +200,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={openAuthModal}
             className="flex items-center gap-1.5 p-1 text-zinc-400 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
-            title="Account"
+            title={isSignedIn ? 'Account Settings' : 'Sign In'}
           >
-            <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700/60 flex items-center justify-center text-[10px] text-zinc-300 font-medium">
-              <User size={12} />
+            <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700/60 flex items-center justify-center text-[10px] text-zinc-200 font-mono font-semibold">
+              {isSignedIn && userInitials ? userInitials : <User size={12} />}
             </div>
           </button>
         </div>

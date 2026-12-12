@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { StockData } from '../data/stocks';
 import { X } from 'lucide-react';
 import { Position } from './PortfolioTracker';
@@ -20,37 +20,61 @@ export const TradeModal: React.FC<TradeModalProps> = ({
   onAddPosition,
   initialSymbol = 'NVDA'
 }) => {
-  const [symbol, setSymbol] = useState(initialSymbol);
-  const [shares, setShares] = useState(10);
-  const [buyPrice, setBuyPrice] = useState(stocks[initialSymbol]?.price || 100);
+  const defaultSym = stocks[initialSymbol] ? initialSymbol : Object.keys(stocks)[0] || 'NVDA';
+  const [symbol, setSymbol] = useState(defaultSym);
+  const [sharesInput, setSharesInput] = useState('10');
+  const [priceInput, setPriceInput] = useState(
+    stocks[defaultSym]?.price ? stocks[defaultSym].price.toFixed(2) : '100.00'
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const totalCost = shares * buyPrice;
+  const shares = parseFloat(sharesInput);
+  const buyPrice = parseFloat(priceInput);
+  const validShares = Number.isFinite(shares) && shares > 0 ? shares : 0;
+  const validPrice = Number.isFinite(buyPrice) && buyPrice > 0 ? buyPrice : 0;
+  const totalCost = validShares * validPrice;
+  const livePrice = stocks[symbol]?.price;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (shares <= 0 || buyPrice <= 0) return;
+    if (validShares <= 0 || validPrice <= 0) return;
 
     onAddPosition({
       id: `${symbol}-${Date.now()}`,
       symbol,
-      shares,
-      buyPrice
+      shares: validShares,
+      buyPrice: validPrice
     });
 
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-      <div className="bg-[#141417] border border-zinc-800 rounded-xl w-full max-w-sm p-5 shadow-2xl animate-scaleUp">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-[#141417] border border-zinc-800 rounded-xl w-full max-w-sm p-5 shadow-2xl animate-scaleUp"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80 mb-4">
           <div>
             <h3 className="text-sm font-semibold text-white">Simulate Purchase</h3>
             <span className="text-[11px] text-zinc-400 font-mono">Portfolio Position Entry</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="text-zinc-500 hover:text-white p-1 rounded transition"
           >
@@ -67,7 +91,7 @@ export const TradeModal: React.FC<TradeModalProps> = ({
                 const newSym = e.target.value;
                 setSymbol(newSym);
                 if (stocks[newSym]) {
-                  setBuyPrice(stocks[newSym].price);
+                  setPriceInput(stocks[newSym].price.toFixed(2));
                 }
               }}
               className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
@@ -85,23 +109,34 @@ export const TradeModal: React.FC<TradeModalProps> = ({
               <label className="text-zinc-400 block mb-1">Units / Shares</label>
               <input
                 type="number"
-                min="0.1"
+                min="0.0001"
                 step="any"
-                value={shares}
-                onChange={(e) => setShares(parseFloat(e.target.value) || 0)}
+                value={sharesInput}
+                onChange={(e) => setSharesInput(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
                 required
               />
             </div>
 
             <div>
-              <label className="text-zinc-400 block mb-1">Buy Price ($)</label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-zinc-400">Buy Price ($)</label>
+                {livePrice !== undefined && (
+                  <button
+                    type="button"
+                    onClick={() => setPriceInput(livePrice.toFixed(2))}
+                    className="text-[10px] font-mono text-zinc-400 hover:text-white underline"
+                  >
+                    Live price
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 min="0.01"
                 step="any"
-                value={buyPrice}
-                onChange={(e) => setBuyPrice(parseFloat(e.target.value) || 0)}
+                value={priceInput}
+                onChange={(e) => setPriceInput(e.target.value)}
                 className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
                 required
               />
@@ -125,7 +160,8 @@ export const TradeModal: React.FC<TradeModalProps> = ({
             </button>
             <button
               type="submit"
-              className="flex-1 py-1.5 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition"
+              disabled={validShares <= 0 || validPrice <= 0}
+              className="flex-1 py-1.5 px-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition disabled:opacity-40"
             >
               Confirm
             </button>

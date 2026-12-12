@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { INITIAL_STOCKS, MARKET_INDICES, StockData } from '../data/stocks';
 import { Navbar } from '../components/Navbar';
 import { TickerTape, IndexQuote } from '../components/TickerTape';
@@ -9,7 +9,8 @@ import { Watchlist } from '../components/Watchlist';
 import { AiAnalyst } from '../components/AiAnalyst';
 import { PortfolioTracker, Position } from '../components/PortfolioTracker';
 import { TradeModal } from '../components/TradeModal';
-import { AuthModal } from '../components/AuthModal';
+import { AlertModal, PriceAlert } from '../components/AlertModal';
+import { AuthModal, UserProfile, PlanTier } from '../components/AuthModal';
 import { NewsSentimentFeed } from '../components/NewsSentimentFeed';
 import { PricingSection } from '../components/PricingSection';
 import { ProposalView } from '../components/ProposalView';
@@ -23,6 +24,19 @@ const DEFAULT_POSITIONS: Position[] = [
   { id: 'pos-5', symbol: 'GOOGL', shares: 25, buyPrice: 172.00 }
 ];
 
+const DEFAULT_USER: UserProfile = {
+  displayName: 'Investor Account',
+  email: 'investor@pulsetrade.ai',
+  signedIn: true,
+  twoFactorEnabled: true,
+};
+
+const PLAN_NAMES: Record<PlanTier, string> = {
+  starter: 'Starter Free',
+  pro: 'Pro Trader',
+  enterprise: 'B2B API Enterprise',
+};
+
 export default function Home() {
   const [activeTab, setActiveTab] = useState<'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing' | 'proposal'>('terminal');
   const [stocks, setStocks] = useState<Record<string, StockData>>(INITIAL_STOCKS);
@@ -30,27 +44,70 @@ export default function Home() {
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
   const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
   const [starredSymbols, setStarredSymbols] = useState<string[]>(['NVDA', 'AAPL', 'BTC', 'GOOGL']);
+  const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
+  const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
   const [dataSource, setDataSource] = useState<string>('connecting...');
-  const [alertNotification, setAlertNotification] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [positions, setPositions] = useState<Position[]>(DEFAULT_POSITIONS);
+  const [alerts, setAlerts] = useState<PriceAlert[]>([]);
+  const [activePlan, setActivePlan] = useState<PlanTier>('pro');
+  const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER);
   const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate persisted watchlist & portfolio positions from localStorage
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trackedSymbolsRef = useRef<string[]>(Object.keys(INITIAL_STOCKS));
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+    }, 3500);
+  }, []);
+
+  // Keep trackedSymbolsRef updated with all watchlist, portfolio, and loaded symbols
   useEffect(() => {
-    try {
-      const savedStars = localStorage.getItem('pulsetrade_watchlist');
-      const savedPositions = localStorage.getItem('pulsetrade_positions');
-      if (savedStars) setStarredSymbols(JSON.parse(savedStars));
-      if (savedPositions) setPositions(JSON.parse(savedPositions));
-    } catch {
-      // Ignore storage errors
-    } finally {
-      setHydrated(true);
-    }
+    const merged = new Set<string>([
+      ...Object.keys(stocks),
+      ...positions.map((p) => p.symbol),
+      ...starredSymbols,
+      selectedSymbol,
+    ]);
+    trackedSymbolsRef.current = Array.from(merged);
+  }, [stocks, positions, starredSymbols, selectedSymbol]);
+
+  // Hydrate persisted state from localStorage inside async microtask
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      try {
+        const savedStars = localStorage.getItem('pulsetrade_watchlist');
+        const savedPositions = localStorage.getItem('pulsetrade_positions');
+        const savedAlerts = localStorage.getItem('pulsetrade_alerts');
+        const savedPlan = localStorage.getItem('pulsetrade_plan') as PlanTier | null;
+        const savedUser = localStorage.getItem('pulsetrade_user');
+
+        if (savedStars) setStarredSymbols(JSON.parse(savedStars));
+        if (savedPositions) setPositions(JSON.parse(savedPositions));
+        if (savedAlerts) setAlerts(JSON.parse(savedAlerts));
+        if (savedPlan && (savedPlan === 'starter' || savedPlan === 'pro' || savedPlan === 'enterprise')) {
+          setActivePlan(savedPlan);
+        }
+        if (savedUser) setUserProfile(JSON.parse(savedUser));
+      } catch {
+        // Ignore storage errors
+      } finally {
+        setHydrated(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -71,31 +128,95 @@ export default function Home() {
     }
   }, [positions, hydrated]);
 
-  // Fetch all tracked stocks + live market indices from /api/stocks
-  const syncAllMarkets = useCallback(async () => {
-    setIsLiveSyncing(true);
+  useEffect(() => {
+    if (!hydrated) return;
     try {
-      const tracked = Object.keys(stocks).join(',');
+      localStorage.setItem('pulsetrade_alerts', JSON.stringify(alerts));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [alerts, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem('pulsetrade_plan', activePlan);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activePlan, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem('pulsetrade_user', JSON.stringify(userProfile));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [userProfile, hydrated]);
+
+  // Evaluate active price alerts whenever stock quotes update
+  const evaluateAlerts = useCallback(
+    (latestStocks: Record<string, StockData>) => {
+      setAlerts((prevAlerts) => {
+        let anyTriggered = false;
+        const nextAlerts = prevAlerts.map((al) => {
+          if (al.triggered) return al;
+          const livePrice = latestStocks[al.symbol]?.price;
+          if (livePrice === undefined) return al;
+
+          const hit =
+            (al.condition === 'above' && livePrice >= al.targetPrice) ||
+            (al.condition === 'below' && livePrice <= al.targetPrice);
+
+          if (hit) {
+            anyTriggered = true;
+            showToast(
+              `Alert triggered: ${al.symbol} hit $${livePrice.toFixed(2)} (${al.condition} $${al.targetPrice.toFixed(2)})`
+            );
+            return { ...al, triggered: true };
+          }
+          return al;
+        });
+        return anyTriggered ? nextAlerts : prevAlerts;
+      });
+    },
+    [showToast]
+  );
+
+  // Merge newly fetched stocks into state cleanly
+  const mergeStockMap = useCallback(
+    (incoming: Record<string, StockData>) => {
+      setStocks((prev) => {
+        const merged = { ...prev };
+        for (const [sym, liveStock] of Object.entries(incoming)) {
+          const existing = prev[sym];
+          merged[sym] = existing
+            ? {
+                ...liveStock,
+                history: {
+                  ...existing.history,
+                  '1D': liveStock.history['1D']?.length > 1 ? liveStock.history['1D'] : existing.history['1D'],
+                },
+              }
+            : liveStock;
+        }
+        evaluateAlerts(merged);
+        return merged;
+      });
+    },
+    [evaluateAlerts]
+  );
+
+  // Fetch all tracked stocks + live indices
+  const syncAllMarkets = useCallback(async () => {
+    try {
+      const tracked = trackedSymbolsRef.current.join(',');
       const res = await fetch(`/api/stocks?symbols=${encodeURIComponent(tracked)}&range=1D`);
       if (res.ok) {
         const data = await res.json();
         if (data.stocks) {
-          setStocks((prev) => {
-            const merged = { ...prev };
-            for (const [sym, liveStock] of Object.entries(data.stocks as Record<string, StockData>)) {
-              const existing = prev[sym];
-              merged[sym] = existing
-                ? {
-                    ...liveStock,
-                    history: {
-                      ...existing.history,
-                      '1D': liveStock.history['1D']?.length > 1 ? liveStock.history['1D'] : existing.history['1D'],
-                    },
-                  }
-                : liveStock;
-            }
-            return merged;
-          });
+          mergeStockMap(data.stocks as Record<string, StockData>);
         }
         if (Array.isArray(data.indices) && data.indices.length > 0) {
           setIndices(data.indices);
@@ -106,58 +227,85 @@ export default function Home() {
       }
     } catch {
       setDataSource('fallback');
-    } finally {
-      setIsLiveSyncing(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mergeStockMap]);
 
   // Fetch specific timeframe / global ticker from /api/stocks
-  const fetchSymbolTimeframe = useCallback(async (symbol: string, tf: '1D' | '1W' | '1M' | '1Y') => {
-    setIsLiveSyncing(true);
-    try {
-      const res = await fetch(`/api/stocks?symbol=${encodeURIComponent(symbol)}&range=${tf}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.stock) {
-          const liveStock: StockData = data.stock;
-          setStocks((prev) => {
-            const existing = prev[symbol];
-            return {
-              ...prev,
-              [symbol]: existing
-                ? {
-                    ...existing,
-                    ...liveStock,
-                    history: {
-                      ...existing.history,
-                      [tf]: liveStock.history[tf]?.length > 1 ? liveStock.history[tf] : existing.history[tf],
-                    },
-                  }
-                : liveStock,
-            };
-          });
+  const fetchSymbolTimeframe = useCallback(
+    async (symbol: string, tf: '1D' | '1W' | '1M' | '1Y') => {
+      try {
+        const res = await fetch(`/api/stocks?symbol=${encodeURIComponent(symbol)}&range=${tf}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.stock) {
+            const liveStock: StockData = data.stock;
+            setStocks((prev) => {
+              const existing = prev[symbol];
+              const next = {
+                ...prev,
+                [symbol]: existing
+                  ? {
+                      ...existing,
+                      ...liveStock,
+                      history: {
+                        ...existing.history,
+                        [tf]: liveStock.history[tf]?.length > 1 ? liveStock.history[tf] : existing.history[tf],
+                      },
+                    }
+                  : liveStock,
+              };
+              evaluateAlerts(next);
+              return next;
+            });
+          }
+          if (data.source) setDataSource(data.source);
         }
-        if (data.source) setDataSource(data.source);
+      } catch {
+        // Keep cached stock data
       }
-    } catch {
-      // Keep cached stock data
-    } finally {
-      setIsLiveSyncing(false);
-    }
-  }, []);
+    },
+    [evaluateAlerts]
+  );
 
-  // Initial load + 20s real-time polling
+  // Initial load + 20s real-time polling after hydration
   useEffect(() => {
-    syncAllMarkets();
-    const timer = setInterval(syncAllMarkets, 20000);
-    return () => clearInterval(timer);
-  }, [syncAllMarkets]);
+    if (!hydrated) return;
+    let cancelled = false;
+
+    const runSync = async () => {
+      if (cancelled) return;
+      await syncAllMarkets();
+    };
+
+    runSync();
+    const timer = setInterval(runSync, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [hydrated, syncAllMarkets]);
 
   // Fetch live candles whenever selected symbol or timeframe changes
   useEffect(() => {
-    fetchSymbolTimeframe(selectedSymbol, timeframe);
+    let cancelled = false;
+    (async () => {
+      if (cancelled) return;
+      await fetchSymbolTimeframe(selectedSymbol, timeframe);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedSymbol, timeframe, fetchSymbolTimeframe]);
+
+  const handleManualSync = async () => {
+    setIsLiveSyncing(true);
+    try {
+      await Promise.all([syncAllMarkets(), fetchSymbolTimeframe(selectedSymbol, timeframe)]);
+      showToast(`Live market quotes synced for ${selectedSymbol}`);
+    } finally {
+      setIsLiveSyncing(false);
+    }
+  };
 
   const currentStock = stocks[selectedSymbol] || stocks['NVDA'];
 
@@ -170,19 +318,35 @@ export default function Home() {
   const handleSelectGlobalSymbol = async (sym: string) => {
     const upper = sym.toUpperCase().trim();
     if (!stocks[upper]) {
-      await fetchSymbolTimeframe(upper, timeframe);
+      setIsLiveSyncing(true);
+      try {
+        await fetchSymbolTimeframe(upper, timeframe);
+      } finally {
+        setIsLiveSyncing(false);
+      }
     }
     setSelectedSymbol(upper);
   };
 
-  const handleSetAlert = () => {
-    setAlertNotification(`Alert set for ${currentStock.symbol} at $${(currentStock.price * 1.02).toFixed(2)}`);
-    setTimeout(() => {
-      setAlertNotification(null);
-    }, 3500);
+  const handleSelectPlan = (plan: PlanTier) => {
+    setActivePlan(plan);
+    showToast(`Active tier switched to ${PLAN_NAMES[plan]}`);
   };
 
+  const userInitials = userProfile.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'IA';
+
   const isCurrentStarred = starredSymbols.includes(currentStock.symbol);
+  const mobileFilteredStocks = Object.values(stocks).filter((s) => {
+    if (mobileFilter === 'starred') return starredSymbols.includes(s.symbol);
+    if (mobileFilter === 'gainers') return s.changePercent > 0;
+    return true;
+  });
+  const activeAlertsCount = alerts.filter((a) => !a.triggered).length;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#09090b] text-zinc-100 font-sans selection:bg-zinc-700 selection:text-white">
@@ -195,6 +359,8 @@ export default function Home() {
         onSelectGlobalSymbol={handleSelectGlobalSymbol}
         openPortfolioModal={() => setIsTradeModalOpen(true)}
         openAuthModal={() => setIsAuthModalOpen(true)}
+        userInitials={userInitials}
+        isSignedIn={userProfile.signedIn}
       />
 
       {/* Live Ticker Ribbon */}
@@ -206,10 +372,10 @@ export default function Home() {
       />
 
       {/* Toast Alert */}
-      {alertNotification && (
-        <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-[#18181c] border border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg">
-          <Bell size={13} className="text-zinc-300" />
-          <span className="text-zinc-200 font-mono text-[11px]">{alertNotification}</span>
+      {toastMessage && (
+        <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-[#18181c] border border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg max-w-[calc(100vw-1.5rem)]">
+          <Bell size={13} className="text-emerald-400 flex-shrink-0" />
+          <span className="text-zinc-200 font-mono text-[11px]">{toastMessage}</span>
         </div>
       )}
 
@@ -218,29 +384,64 @@ export default function Home() {
         {/* VIEW 1: TERMINAL */}
         {activeTab === 'terminal' && (
           <div className="space-y-3 sm:space-y-4 animate-fadeIn">
-            {/* Quick Horizontal Asset Bar on Mobile */}
-            <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-              {Object.values(stocks).map((s) => {
-                const isSelected = s.symbol === selectedSymbol;
-                const isUp = s.changePercent >= 0;
-                return (
+            {/* Mobile Filter & Quick Horizontal Asset Bar */}
+            <div className="lg:hidden space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center bg-zinc-900 border border-zinc-800/80 p-0.5 rounded-lg text-[10px]">
                   <button
-                    key={s.symbol}
-                    onClick={() => setSelectedSymbol(s.symbol)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs whitespace-nowrap transition ${
-                      isSelected
-                        ? 'bg-zinc-800 border-zinc-600 text-white shadow-xs font-semibold'
-                        : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                    onClick={() => setMobileFilter('all')}
+                    className={`px-2 py-0.5 rounded transition ${
+                      mobileFilter === 'all' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400'
                     }`}
                   >
-                    <span className="font-mono">{s.symbol}</span>
-                    <span className="font-mono text-[11px] text-zinc-300">${s.price.toFixed(1)}</span>
-                    <span className={`font-mono text-[10px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {isUp ? `+${s.changePercent.toFixed(1)}%` : `${s.changePercent.toFixed(1)}%`}
-                    </span>
+                    All ({Object.keys(stocks).length})
                   </button>
-                );
-              })}
+                  <button
+                    onClick={() => setMobileFilter('starred')}
+                    className={`px-2 py-0.5 rounded transition ${
+                      mobileFilter === 'starred' ? 'bg-zinc-800 text-amber-300 font-medium' : 'text-zinc-400'
+                    }`}
+                  >
+                    Watchlist
+                  </button>
+                  <button
+                    onClick={() => setMobileFilter('gainers')}
+                    className={`px-2 py-0.5 rounded transition ${
+                      mobileFilter === 'gainers' ? 'bg-zinc-800 text-emerald-400 font-medium' : 'text-zinc-400'
+                    }`}
+                  >
+                    Gainers
+                  </button>
+                </div>
+                <span className="text-[10px] font-mono text-zinc-500">Swipe assets →</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                {mobileFilteredStocks.map((s) => {
+                  const isSelected = s.symbol === selectedSymbol;
+                  const isUp = s.changePercent >= 0;
+                  return (
+                    <button
+                      key={s.symbol}
+                      onClick={() => setSelectedSymbol(s.symbol)}
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs whitespace-nowrap transition ${
+                        isSelected
+                          ? 'bg-zinc-800 border-zinc-600 text-white shadow-xs font-semibold'
+                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <span className="font-mono">{s.symbol}</span>
+                      <span className="font-mono text-[11px] text-zinc-300">${s.price.toFixed(1)}</span>
+                      <span className={`font-mono text-[10px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {isUp ? `+${s.changePercent.toFixed(1)}%` : `${s.changePercent.toFixed(1)}%`}
+                      </span>
+                    </button>
+                  );
+                })}
+                {mobileFilteredStocks.length === 0 && (
+                  <span className="text-[11px] text-zinc-500 py-1">No assets match filter.</span>
+                )}
+              </div>
             </div>
 
             {/* Stock Header */}
@@ -250,7 +451,7 @@ export default function Home() {
                   {currentStock.symbol.slice(0, 3)}
                 </div>
                 <div>
-                  <div className="flex items-center gap-1.5 sm:gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     <h1 className="text-base sm:text-xl font-semibold text-white tracking-tight">
                       {currentStock.name}
                     </h1>
@@ -261,6 +462,7 @@ export default function Home() {
                       type="button"
                       onClick={() => handleToggleStar(currentStock.symbol)}
                       className="text-zinc-600 hover:text-amber-400 transition"
+                      title={isCurrentStarred ? 'Remove from Watchlist' : 'Add to Watchlist'}
                     >
                       <Star
                         size={14}
@@ -268,8 +470,14 @@ export default function Home() {
                       />
                     </button>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] sm:text-xs text-zinc-400 mt-0.5">
+                  <div className="flex items-center gap-2 text-[11px] sm:text-xs text-zinc-400 mt-0.5 flex-wrap">
                     <span>{currentStock.sector}</span>
+                    {currentStock.exchange && (
+                      <>
+                        <span className="text-zinc-600">•</span>
+                        <span className="font-mono text-[10px] sm:text-[11px]">{currentStock.exchange}</span>
+                      </>
+                    )}
                     <span className="text-zinc-600">•</span>
                     <span className="font-mono text-[10px] sm:text-[11px] uppercase">
                       {dataSource.startsWith('live') ? 'LIVE FEED' : dataSource}
@@ -281,7 +489,7 @@ export default function Home() {
               {/* Action Buttons */}
               <div className="flex items-center gap-2 self-end sm:self-auto">
                 <button
-                  onClick={() => fetchSymbolTimeframe(selectedSymbol, timeframe)}
+                  onClick={handleManualSync}
                   disabled={isLiveSyncing}
                   className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition disabled:opacity-50"
                   title="Sync live API quote"
@@ -291,11 +499,16 @@ export default function Home() {
                 </button>
 
                 <button
-                  onClick={handleSetAlert}
-                  className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition"
+                  onClick={() => setIsAlertModalOpen(true)}
+                  className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition"
                 >
                   <Bell size={12} className="text-zinc-400" />
                   <span>Alert</span>
+                  {activeAlertsCount > 0 && (
+                    <span className="text-[10px] font-mono bg-zinc-800 text-zinc-200 px-1 rounded">
+                      {activeAlertsCount}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -361,7 +574,7 @@ export default function Home() {
 
               {/* Right Column: Market Intelligence */}
               <div className="lg:col-span-12 xl:col-span-3">
-                <AiAnalyst stock={currentStock} />
+                <AiAnalyst key={currentStock.symbol} stock={currentStock} />
               </div>
             </div>
 
@@ -388,6 +601,10 @@ export default function Home() {
               onSelectStock={(sym) => {
                 setSelectedSymbol(sym);
                 setActiveTab('terminal');
+              }}
+              onResetDemo={() => {
+                setPositions(DEFAULT_POSITIONS);
+                showToast('Demo portfolio restored');
               }}
             />
           </div>
@@ -416,7 +633,7 @@ export default function Home() {
               </div>
             </div>
             <div className="min-h-[500px]">
-              <AiAnalyst stock={currentStock} />
+              <AiAnalyst key={currentStock.symbol} stock={currentStock} />
             </div>
           </div>
         )}
@@ -434,27 +651,58 @@ export default function Home() {
           </div>
         )}
 
-        {/* VIEW 5: PRICING */}
-        {activeTab === 'pricing' && <PricingSection />}
+        {/* VIEW 5: PRICING & BMC */}
+        {activeTab === 'pricing' && (
+          <PricingSection activePlan={activePlan} onSelectPlan={handleSelectPlan} />
+        )}
 
         {/* VIEW 6: PROPOSAL */}
         {activeTab === 'proposal' && <ProposalView />}
       </main>
 
-      {/* Trade Modal */}
-      <TradeModal
-        isOpen={isTradeModalOpen}
-        onClose={() => setIsTradeModalOpen(false)}
-        stocks={stocks}
-        initialSymbol={selectedSymbol}
-        onAddPosition={(newPos) => setPositions((prev) => [newPos, ...prev])}
-      />
+      {/* Trade Modal (mounts fresh with live selectedSymbol & price) */}
+      {isTradeModalOpen && (
+        <TradeModal
+          isOpen={isTradeModalOpen}
+          onClose={() => setIsTradeModalOpen(false)}
+          stocks={stocks}
+          initialSymbol={selectedSymbol}
+          onAddPosition={(newPos) => {
+            setPositions((prev) => [newPos, ...prev]);
+            showToast(`Added ${newPos.shares} ${newPos.symbol} @ $${newPos.buyPrice.toFixed(2)}`);
+          }}
+        />
+      )}
+
+      {/* Price Alert Modal */}
+      {isAlertModalOpen && (
+        <AlertModal
+          isOpen={isAlertModalOpen}
+          onClose={() => setIsAlertModalOpen(false)}
+          stocks={stocks}
+          initialSymbol={selectedSymbol}
+          alerts={alerts}
+          onAddAlert={(newAlert) => {
+            setAlerts((prev) => [newAlert, ...prev]);
+            showToast(`Alert created: ${newAlert.symbol} ${newAlert.condition} $${newAlert.targetPrice.toFixed(2)}`);
+          }}
+          onDeleteAlert={(id) => setAlerts((prev) => prev.filter((a) => a.id !== id))}
+        />
+      )}
 
       {/* Auth Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-      />
+      {isAuthModalOpen && (
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
+          user={userProfile}
+          activePlan={activePlan}
+          onUpdateUser={(next) => {
+            setUserProfile(next);
+            showToast(next.signedIn ? `Signed in as ${next.displayName}` : 'Signed out');
+          }}
+        />
+      )}
 
       {/* Minimal Footer */}
       <footer className="mt-auto border-t border-zinc-800/60 bg-[#09090b] py-3 text-xs text-zinc-500">
@@ -470,7 +718,7 @@ export default function Home() {
             <button onClick={() => setActiveTab('pricing')} className="hover:text-zinc-300 transition">
               BMC
             </button>
-            <span className="font-mono text-zinc-400">v2.1 Live API</span>
+            <span className="font-mono text-zinc-400">v2.2 Production</span>
           </div>
         </div>
       </footer>

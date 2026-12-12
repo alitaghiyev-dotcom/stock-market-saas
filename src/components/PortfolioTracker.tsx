@@ -17,6 +17,7 @@ interface PortfolioTrackerProps {
   setPositions: React.Dispatch<React.SetStateAction<Position[]>>;
   onOpenTradeModal: () => void;
   onSelectStock: (symbol: string) => void;
+  onResetDemo?: () => void;
 }
 
 export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
@@ -24,13 +25,14 @@ export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
   positions,
   setPositions,
   onOpenTradeModal,
-  onSelectStock
+  onSelectStock,
+  onResetDemo
 }) => {
   const handleDeletePosition = (id: string) => {
     setPositions((prev) => prev.filter((p) => p.id !== id));
   };
 
-  const { totalValue, totalProfit, totalProfitPercent, dailyGain, allocations } = React.useMemo(() => {
+  const { totalValue, totalCost, totalProfit, totalProfitPercent, dailyGain, allocations } = React.useMemo(() => {
     let value = 0;
     let cost = 0;
     let day = 0;
@@ -76,7 +78,9 @@ export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
           <div className="text-lg sm:text-2xl font-bold text-white font-mono">
             ${totalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
-          <span className="text-[10px] text-zinc-500 font-mono block mt-0.5">Live market value</span>
+          <span className="text-[10px] text-zinc-500 font-mono block mt-0.5">
+            Cost basis: ${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </span>
         </div>
 
         <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-xl p-3 sm:p-4">
@@ -158,13 +162,27 @@ export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
 
         {/* MOBILE CARD VIEW (Optimized for Phones!) */}
         <div className="block sm:hidden divide-y divide-zinc-800/40">
+          {positions.length === 0 && (
+            <div className="p-6 text-center space-y-2">
+              <p className="text-xs text-zinc-500">No active holdings in portfolio.</p>
+              {onResetDemo && (
+                <button
+                  type="button"
+                  onClick={onResetDemo}
+                  className="text-xs font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg transition"
+                >
+                  Reset Demo Portfolio
+                </button>
+              )}
+            </div>
+          )}
           {positions.map((pos) => {
             const stock = stocks[pos.symbol];
             const currentPrice = stock ? stock.price : pos.buyPrice;
             const marketVal = currentPrice * pos.shares;
             const totalPositionCost = pos.buyPrice * pos.shares;
             const pnl = marketVal - totalPositionCost;
-            const pnlPercent = (pnl / totalPositionCost) * 100;
+            const pnlPercent = totalPositionCost > 0 ? (pnl / totalPositionCost) * 100 : 0;
             const isProfit = pnl >= 0;
 
             return (
@@ -222,13 +240,29 @@ export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-800/40">
+              {positions.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="py-8 px-4 text-center">
+                    <p className="text-xs text-zinc-500 font-sans mb-2">No active holdings in portfolio.</p>
+                    {onResetDemo && (
+                      <button
+                        type="button"
+                        onClick={onResetDemo}
+                        className="text-xs font-sans font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg transition"
+                      >
+                        Reset Demo Portfolio
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              )}
               {positions.map((pos) => {
                 const stock = stocks[pos.symbol];
                 const currentPrice = stock ? stock.price : pos.buyPrice;
                 const marketVal = currentPrice * pos.shares;
                 const totalPositionCost = pos.buyPrice * pos.shares;
                 const pnl = marketVal - totalPositionCost;
-                const pnlPercent = (pnl / totalPositionCost) * 100;
+                const pnlPercent = totalPositionCost > 0 ? (pnl / totalPositionCost) * 100 : 0;
                 const isProfit = pnl >= 0;
 
                 return (

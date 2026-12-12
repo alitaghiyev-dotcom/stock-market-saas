@@ -13,6 +13,7 @@ export interface StockData {
   week52High: number;
   week52Low: number;
   sector: string;
+  exchange?: string;
   history: {
     '1D': { time: string; price: number; volume: number; ma20?: number }[];
     '1W': { time: string; price: number; volume: number; ma20?: number }[];

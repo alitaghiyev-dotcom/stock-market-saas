@@ -91,6 +91,7 @@ interface YahooChartResult {
     longName?: string;
     shortName?: string;
     exchangeName?: string;
+    fullExchangeName?: string;
     instrumentType?: string;
   };
   timestamp?: number[];
@@ -236,11 +237,12 @@ export async function fetchLiveStock(
     high: Number(high.toFixed(2)),
     low: Number(low.toFixed(2)),
     volume: rawVolume > 0 ? formatCompactNumber(rawVolume) : base?.volume || 'N/A',
-    marketCap: base?.marketCap || 'Live Equity',
+    marketCap: base?.marketCap || (meta.instrumentType === 'CRYPTOCURRENCY' ? 'Digital Asset' : 'Live Equity'),
     peRatio: base?.peRatio ?? 0,
     week52High: Number(week52High.toFixed(2)),
     week52Low: Number(week52Low.toFixed(2)),
     sector: base?.sector || meta.instrumentType || 'Global Markets',
+    exchange: meta.fullExchangeName || meta.exchangeName || base?.exchange || 'Global',
     history: {
       ...fallbackHistory,
       [timeframe]: series.length > 1 ? series : fallbackHistory[timeframe],
@@ -300,3 +302,4 @@ export async function fetchLiveIndices(): Promise<IndexQuote[]> {
     r.status === 'fulfilled' ? r.value : MARKET_INDICES[i]
   );
 }
+

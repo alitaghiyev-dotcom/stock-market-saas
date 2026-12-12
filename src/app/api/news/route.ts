@@ -4,6 +4,25 @@ import { toYahooSymbol } from '@/lib/marketService';
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
 
+interface FinnhubNewsItem {
+  id?: number | string;
+  headline?: string;
+  source?: string;
+  datetime?: number;
+  related?: string;
+  summary?: string;
+  url?: string;
+}
+
+interface YahooNewsItem {
+  uuid?: string;
+  title?: string;
+  publisher?: string;
+  providerPublishTime?: number;
+  relatedTickers?: string[];
+  link?: string;
+}
+
 const POSITIVE_WORDS = [
   'surge', 'surges', 'beat', 'beats', 'rally', 'growth', 'record', 'upgrade', 'buy',
   'bull', 'bullish', 'soar', 'soars', 'expand', 'expands', 'gain', 'gains', 'profit',
@@ -58,13 +77,13 @@ export async function GET(req: NextRequest) {
 
       const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
-        const raw = await res.json();
+        const raw = (await res.json()) as FinnhubNewsItem[];
         if (Array.isArray(raw) && raw.length > 0) {
-          const news: NewsItem[] = raw.slice(0, 8).map((item: any, idx: number) => {
+          const news: NewsItem[] = raw.slice(0, 8).map((item, idx) => {
             const { sentiment, score } = scoreHeadlineSentiment(item.headline || '');
             return {
               id: `fh-${item.id || idx}`,
-              title: item.headline,
+              title: item.headline || 'Market Update',
               source: item.source || 'Finnhub Wire',
               time: item.datetime ? formatRelativeTime(item.datetime) : 'Live',
               relatedSymbol: symbol || item.related || 'MKT',
@@ -97,14 +116,14 @@ export async function GET(req: NextRequest) {
 
     if (res.ok) {
       const data = await res.json();
-      const rawNews = data?.news || [];
+      const rawNews = (data?.news || []) as YahooNewsItem[];
       if (Array.isArray(rawNews) && rawNews.length > 0) {
-        const news: NewsItem[] = rawNews.map((item: any) => {
+        const news: NewsItem[] = rawNews.map((item, idx) => {
           const { sentiment, score } = scoreHeadlineSentiment(item.title || '');
           const related = symbol || (Array.isArray(item.relatedTickers) && item.relatedTickers[0]) || 'MKT';
           return {
-            id: item.uuid || String(Math.random()),
-            title: item.title,
+            id: item.uuid || `yh-${idx}`,
+            title: item.title || 'Market Wire Update',
             source: item.publisher || 'Market Wire',
             time: item.providerPublishTime ? formatRelativeTime(item.providerPublishTime) : 'Today',
             relatedSymbol: related.replace('-USD', ''),
@@ -123,3 +142,4 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({ news: MARKET_NEWS, source: 'fallback' });
 }
+

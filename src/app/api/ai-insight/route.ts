@@ -175,3 +175,4 @@ User Question: ${question}`;
     return NextResponse.json({ error: 'Failed to generate insight' }, { status: 500 });
   }
 }
+

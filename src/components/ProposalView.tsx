@@ -84,7 +84,7 @@ export const ProposalView: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1 text-xs">
           <div className="p-3 bg-zinc-900/40 border border-zinc-800/50 rounded-lg">
             <strong className="text-zinc-200 block mb-0.5 font-mono text-[11px]">Next.js (App Router, TS)</strong>
-            <span className="text-zinc-400 text-[11px]">High performance full-stack framework with optimized data endpoints.</span>
+            <span className="text-zinc-400 text-[11px]">Live API routes (/api/stocks, /api/search, /api/news, /api/ai-insight).</span>
           </div>
 
           <div className="p-3 bg-zinc-900/40 border border-zinc-800/50 rounded-lg">

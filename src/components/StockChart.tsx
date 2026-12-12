@@ -22,35 +22,55 @@ export const StockChart: React.FC<StockChartProps> = ({
   const [showMA, setShowMA] = useState<boolean>(true);
   const [showVolume, setShowVolume] = useState<boolean>(true);
 
-  const data = stock.history[timeframe];
+  const data = useMemo(() => stock.history[timeframe] || [], [stock.history, timeframe]);
 
-  // Calculate min and max prices
-  const { minPrice, maxPrice, priceRange, isPositive } = useMemo(() => {
-    if (!data || data.length === 0) {
-      return { minPrice: 0, maxPrice: 100, priceRange: 100, isPositive: true };
+  // Calculate min and range for Y-axis scaling
+  const { minPrice, priceRange, isPositive } = useMemo(() => {
+    if (data.length === 0) {
+      return { minPrice: 0, priceRange: 100, isPositive: stock.change >= 0 };
     }
     const prices = data.map((d) => d.price);
     const min = Math.min(...prices);
     const max = Math.max(...prices);
-    const range = max - min || 1;
+    const range = max - min || Math.max(max * 0.02, 1);
     const firstPrice = data[0].price;
     const lastPrice = data[data.length - 1].price;
     return {
       minPrice: min - range * 0.05,
-      maxPrice: max + range * 0.05,
-      priceRange: (max - min) * 1.1 || 1,
-      isPositive: lastPrice >= firstPrice
+      priceRange: range * 1.1,
+      isPositive: timeframe === '1D' ? stock.change >= 0 : lastPrice >= firstPrice
     };
-  }, [data]);
+  }, [data, timeframe, stock.change]);
 
   const maxVolume = useMemo(() => {
     return Math.max(...data.map((d) => d.volume), 1);
   }, [data]);
 
-  const activePoint = hoverIndex !== null ? data[hoverIndex] : data[data.length - 1];
+  const safeHoverIndex =
+    hoverIndex !== null && data.length > 0
+      ? Math.max(0, Math.min(hoverIndex, data.length - 1))
+      : null;
+
+  const activePoint =
+    safeHoverIndex !== null
+      ? data[safeHoverIndex]
+      : data.length > 0
+      ? data[data.length - 1]
+      : undefined;
   const startPoint = data[0];
-  const currentDiff = activePoint && startPoint ? activePoint.price - startPoint.price : 0;
-  const currentDiffPercent = activePoint && startPoint ? (currentDiff / startPoint.price) * 100 : 0;
+
+  const isDefaultIntraday = safeHoverIndex === null && timeframe === '1D';
+  const displayPrice = isDefaultIntraday ? stock.price : (activePoint?.price ?? stock.price);
+  const currentDiff = isDefaultIntraday
+    ? stock.change
+    : activePoint && startPoint
+    ? activePoint.price - startPoint.price
+    : stock.change;
+  const currentDiffPercent = isDefaultIntraday
+    ? stock.changePercent
+    : activePoint && startPoint && startPoint.price > 0
+    ? (currentDiff / startPoint.price) * 100
+    : stock.changePercent;
 
   const width = 800;
   const height = 320;
@@ -58,9 +78,9 @@ export const StockChart: React.FC<StockChartProps> = ({
 
   const points = useMemo(() => {
     return data.map((d, i) => {
-      const x = (i / (data.length - 1)) * width;
+      const x = data.length > 1 ? (i / (data.length - 1)) * width : width / 2;
       const y = chartHeight - ((d.price - minPrice) / priceRange) * chartHeight;
-      const maY = d.ma20 ? chartHeight - ((d.ma20 - minPrice) / priceRange) * chartHeight : null;
+      const maY = d.ma20 !== undefined ? chartHeight - ((d.ma20 - minPrice) / priceRange) * chartHeight : null;
       return { x, y, maY, ...d };
     });
   }, [data, minPrice, priceRange]);
@@ -90,16 +110,24 @@ export const StockChart: React.FC<StockChartProps> = ({
   }, [pathD, points, chartHeight]);
 
   const primaryColor = isPositive ? '#22c55e' : '#f43f5e';
-  const gradientId = `chartGrad-${stock.symbol}`;
+  const gradientId = `chartGrad-${stock.symbol.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+
+  const updateHoverFromClientX = (clientX: number, rect: DOMRect) => {
+    if (data.length === 0 || rect.width <= 0) return;
+    const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
+    const ratio = mouseX / rect.width;
+    const idx = data.length > 1 ? Math.round(ratio * (data.length - 1)) : 0;
+    setHoverIndex(Math.max(0, Math.min(idx, data.length - 1)));
+  };
 
   return (
     <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-3.5 sm:p-5 relative overflow-hidden">
       {/* Chart Top Controls - Responsive Wrap */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 sm:mb-4 pb-3 border-b border-zinc-800/60">
-        <div className="flex items-center justify-between sm:justify-start gap-2.5">
+        <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap">
           <div className="flex items-baseline gap-2">
             <span className="text-xl sm:text-3xl font-semibold tracking-tight text-white font-mono">
-              ${activePoint?.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
             <div
               className={`flex items-center gap-0.5 font-mono text-[11px] sm:text-xs font-medium ${
@@ -110,7 +138,12 @@ export const StockChart: React.FC<StockChartProps> = ({
               <span>({currentDiffPercent >= 0 ? `+${currentDiffPercent.toFixed(2)}` : currentDiffPercent.toFixed(2)}%)</span>
             </div>
           </div>
-          {isLiveTicking && (
+          {safeHoverIndex !== null && activePoint && (
+            <span className="text-[10px] text-zinc-300 font-mono bg-zinc-800 px-1.5 py-0.5 rounded">
+              {activePoint.time}
+            </span>
+          )}
+          {isLiveTicking && safeHoverIndex === null && (
             <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 font-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
               LIVE
@@ -185,25 +218,32 @@ export const StockChart: React.FC<StockChartProps> = ({
 
       {/* Main SVG Canvas - Dynamic height on mobile */}
       <div
-        className="relative w-full h-[220px] sm:h-[300px] select-none cursor-crosshair touch-pan-x"
+        className="relative w-full h-[220px] sm:h-[300px] select-none cursor-crosshair touch-pan-y"
         onMouseLeave={() => setHoverIndex(null)}
-        onMouseMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const mouseX = Math.max(0, Math.min(e.clientX - rect.left, rect.width));
-          const ratio = mouseX / rect.width;
-          const idx = Math.round(ratio * (data.length - 1));
-          setHoverIndex(Math.max(0, Math.min(idx, data.length - 1)));
-        }}
+        onTouchEnd={() => setHoverIndex(null)}
+        onMouseMove={(e) => updateHoverFromClientX(e.clientX, e.currentTarget.getBoundingClientRect())}
         onTouchMove={(e) => {
           if (e.touches.length > 0) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const touchX = Math.max(0, Math.min(e.touches[0].clientX - rect.left, rect.width));
-            const ratio = touchX / rect.width;
-            const idx = Math.round(ratio * (data.length - 1));
-            setHoverIndex(Math.max(0, Math.min(idx, data.length - 1)));
+            updateHoverFromClientX(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
           }
         }}
       >
+        {/* Crisp HTML Price Level Reference Labels */}
+        <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: `${(chartHeight / height) * 100}%` }}>
+          {[0.25, 0.5, 0.75].map((pct) => {
+            const price = minPrice + priceRange * pct;
+            return (
+              <span
+                key={pct}
+                className="absolute right-1 -translate-y-full text-[10px] font-mono text-zinc-500 leading-none pb-0.5"
+                style={{ top: `${(1 - pct) * 100}%` }}
+              >
+                ${price.toFixed(2)}
+              </span>
+            );
+          })}
+        </div>
+
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-full overflow-visible"
@@ -215,7 +255,7 @@ export const StockChart: React.FC<StockChartProps> = ({
               <stop offset="85%" stopColor={primaryColor} stopOpacity={0.0} />
             </linearGradient>
             <pattern id="grid" width="80" height="40" patternUnits="userSpaceOnUse">
-              <path d="M 80 0 L 0 0 0 40" fill="none" stroke="#27272a" strokeWidth="0.5" strokeOpacity="0.4" />
+              <path d="M 80 0 L 0 0 0 40" fill="none" stroke="#27272a" strokeWidth="0.5" strokeOpacity="0.4" vectorEffect="non-scaling-stroke" />
             </pattern>
           </defs>
 
@@ -223,30 +263,19 @@ export const StockChart: React.FC<StockChartProps> = ({
 
           {/* Reference Price Lines */}
           {[0.25, 0.5, 0.75].map((pct) => {
-            const price = minPrice + priceRange * pct;
             const y = chartHeight - pct * chartHeight;
             return (
-              <g key={pct}>
-                <line
-                  x1="0"
-                  y1={y}
-                  x2={width}
-                  y2={y}
-                  stroke="#27272a"
-                  strokeDasharray="2 3"
-                  strokeWidth="0.7"
-                />
-                <text
-                  x={width - 5}
-                  y={y - 4}
-                  textAnchor="end"
-                  fill="#71717a"
-                  fontSize="9.5"
-                  fontFamily="monospace"
-                >
-                  ${price.toFixed(2)}
-                </text>
-              </g>
+              <line
+                key={pct}
+                x1="0"
+                y1={y}
+                x2={width}
+                y2={y}
+                stroke="#27272a"
+                strokeDasharray="2 3"
+                strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+              />
             );
           })}
 
@@ -255,7 +284,7 @@ export const StockChart: React.FC<StockChartProps> = ({
             points.map((p, i) => {
               const barHeight = (p.volume / maxVolume) * 40;
               const barY = height - barHeight;
-              const barWidth = Math.max(2, (width / points.length) * 0.55);
+              const barWidth = Math.max(2, (width / Math.max(points.length, 1)) * 0.55);
               return (
                 <rect
                   key={i}
@@ -264,7 +293,7 @@ export const StockChart: React.FC<StockChartProps> = ({
                   width={barWidth}
                   height={barHeight}
                   fill={i > 0 && points[i].price >= points[i - 1].price ? '#22c55e' : '#f43f5e'}
-                  opacity={hoverIndex === i ? 0.7 : 0.22}
+                  opacity={safeHoverIndex === i ? 0.7 : 0.22}
                   rx={0.5}
                 />
               );
@@ -273,15 +302,18 @@ export const StockChart: React.FC<StockChartProps> = ({
           {/* Area Mode */}
           {chartMode === 'area' ? (
             <>
-              <path d={areaD} fill={`url(#${gradientId})`} />
-              <path
-                d={pathD}
-                fill="none"
-                stroke={primaryColor}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              {areaD && <path d={areaD} fill={`url(#${gradientId})`} />}
+              {pathD && (
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={primaryColor}
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
             </>
           ) : (
             points.map((p, i) => {
@@ -302,6 +334,7 @@ export const StockChart: React.FC<StockChartProps> = ({
                     y2={wickBottom}
                     stroke={isGreen ? '#22c55e' : '#f43f5e'}
                     strokeWidth="1"
+                    vectorEffect="non-scaling-stroke"
                   />
                   <rect
                     x={p.x - 3.5}
@@ -325,37 +358,41 @@ export const StockChart: React.FC<StockChartProps> = ({
               strokeWidth="1.4"
               strokeDasharray="3 3"
               opacity={0.8}
+              vectorEffect="non-scaling-stroke"
             />
           )}
 
           {/* Crosshair */}
-          {hoverIndex !== null && points[hoverIndex] && (
+          {safeHoverIndex !== null && points[safeHoverIndex] && (
             <g>
               <line
-                x1={points[hoverIndex].x}
+                x1={points[safeHoverIndex].x}
                 y1="0"
-                x2={points[hoverIndex].x}
+                x2={points[safeHoverIndex].x}
                 y2={height}
                 stroke="#52525b"
                 strokeDasharray="2 2"
                 strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
               />
               <line
                 x1="0"
-                y1={points[hoverIndex].y}
+                y1={points[safeHoverIndex].y}
                 x2={width}
-                y2={points[hoverIndex].y}
+                y2={points[safeHoverIndex].y}
                 stroke="#52525b"
                 strokeDasharray="2 2"
                 strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
               />
               <circle
-                cx={points[hoverIndex].x}
-                cy={points[hoverIndex].y}
+                cx={points[safeHoverIndex].x}
+                cy={points[safeHoverIndex].y}
                 r="4"
                 fill={primaryColor}
                 stroke="#121215"
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
               />
             </g>
           )}

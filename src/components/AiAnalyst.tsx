@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { StockData } from '../data/stocks';
 import { RefreshCw, Send } from 'lucide-react';
 
@@ -13,7 +13,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
   const [isReplying, setIsReplying] = useState(false);
   const [activeTab, setActiveTab] = useState<'insight' | 'technical' | 'chat'>('insight');
   const [userQuery, setUserQuery] = useState('');
-  const [liveInsight, setLiveInsight] = useState(stock.aiInsight);
+  const [customInsight, setCustomInsight] = useState<StockData['aiInsight'] | null>(null);
   const [provider, setProvider] = useState<'gemini-2.5-flash' | 'live-quant-engine'>('live-quant-engine');
   const [chatLog, setChatLog] = useState<{ role: 'user' | 'ai'; text: string; time: string }[]>([
     {
@@ -23,18 +23,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
     }
   ]);
 
-  useEffect(() => {
-    setLiveInsight(stock.aiInsight);
-    setChatLog([
-      {
-        role: 'ai',
-        text: `Market brief active for ${stock.symbol} (${stock.name}) at $${stock.price.toFixed(2)}. Ask any question regarding valuation multiples, catalyst events, or downside risks.`,
-        time: 'Now'
-      }
-    ]);
-  }, [stock.symbol, stock.name, stock.aiInsight]);
-
-  const insight = liveInsight || stock.aiInsight;
+  const insight = customInsight ?? stock.aiInsight;
 
   const handleGenerateFresh = async () => {
     setIsGenerating(true);
@@ -46,7 +35,7 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.insight) setLiveInsight(data.insight);
+        if (data.insight) setCustomInsight(data.insight);
         if (data.provider) setProvider(data.provider);
       }
     } catch {
