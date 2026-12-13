@@ -18,25 +18,37 @@ import NewsSentimentFeed from '../components/NewsSentimentFeed';
 import PricingSection from '../components/PricingSection';
 import { usePreferences } from '../context/PreferencesContext';
 import {
+  signInWithGooglePopup,
+  signOutFirebase,
+  subscribeToFirebaseAuth,
+} from '../lib/firebase';
+import {
+  DEFAULT_STARTER_WATCHLIST,
+  loadOrCreateUserWorkspace,
+  saveUserWorkspace,
+} from '../lib/userStore';
+import {
   translateCategoryLabel,
   translateSector,
   translateTypeBadge,
 } from '../lib/i18n';
 import { Star, Bell, RefreshCw, Search } from 'lucide-react';
 
-const DEFAULT_POSITIONS: Position[] = [
+const SAMPLE_POSITIONS: Position[] = [
   { id: 'pos-1', symbol: 'NVDA', shares: 35, buyPrice: 118.50 },
   { id: 'pos-2', symbol: 'AAPL', shares: 50, buyPrice: 215.20 },
   { id: 'pos-3', symbol: 'MSFT', shares: 20, buyPrice: 410.00 },
-  { id: 'pos-4', symbol: 'BTC', shares: 0.20, buyPrice: 64200.00 },
-  { id: 'pos-5', symbol: 'GOOGL', shares: 25, buyPrice: 172.00 }
+  { id: 'pos-4', symbol: 'BTC', shares: 0.20, buyPrice: 46200.00 },
+  { id: 'pos-5', symbol: 'XAUUSD', shares: 2, buyPrice: 3680.00 }
 ];
 
 const DEFAULT_USER: UserProfile = {
-  displayName: 'Investor Account',
-  email: 'investor@pulsetrade.ai',
+  displayName: 'Google Account',
+  email: '',
+  photoURL: null,
   signedIn: false,
   twoFactorEnabled: true,
+  cloudSynced: false,
 };
 
 export default function Home() {
@@ -47,15 +59,7 @@ export default function Home() {
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
   const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
-  const [starredSymbols, setStarredSymbols] = useState<string[]>([
-    'NVDA',
-    'AAPL',
-    'XAUUSD',
-    'EURUSD',
-    'USDTRY',
-    'BTC',
-    'SPY',
-  ]);
+  const [starredSymbols, setStarredSymbols] = useState<string[]>(DEFAULT_STARTER_WATCHLIST);
   const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
   const [mobileCategory, setMobileCategory] = useState<'all' | AssetCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -69,14 +73,18 @@ export default function Home() {
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
   const [dataSource, setDataSource] = useState<string>('connecting...');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [positions, setPositions] = useState<Position[]>(DEFAULT_POSITIONS);
+  const [positions, setPositions] = useState<Position[]>([]);
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
-  const [activePlan, setActivePlan] = useState<PlanTier>('pro');
+  const [activePlan, setActivePlan] = useState<PlanTier>('starter');
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER);
   const [hydrated, setHydrated] = useState(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trackedSymbolsRef = useRef<string[]>(Object.keys(INITIAL_STOCKS));
+  const workspaceLoadedRef = useRef(false);
+  const pendingPlanRef = useRef<PlanTier | undefined>(undefined);
+  const pendingSymbolRef = useRef<string | undefined>(undefined);
+  const explicitSignInRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -97,86 +105,102 @@ export default function Home() {
     trackedSymbolsRef.current = Array.from(merged);
   }, [stocks, positions, starredSymbols, selectedSymbol]);
 
-  // Hydrate persisted state from localStorage inside async microtask
+  // Subscribe to Firebase Google Authentication & load personal Firestore workspace
   useEffect(() => {
     let active = true;
-    Promise.resolve().then(() => {
+    const unsubscribe = subscribeToFirebaseAuth(async (fbUser) => {
       if (!active) return;
-      try {
-        const savedStars = localStorage.getItem('pulsetrade_watchlist');
-        const savedPositions = localStorage.getItem('pulsetrade_positions');
-        const savedAlerts = localStorage.getItem('pulsetrade_alerts');
-        const savedPlan = localStorage.getItem('pulsetrade_plan') as PlanTier | null;
-        const savedUser = localStorage.getItem('pulsetrade_session_v2');
 
-        if (savedStars) setStarredSymbols(JSON.parse(savedStars));
-        if (savedPositions) setPositions(JSON.parse(savedPositions));
-        if (savedAlerts) setAlerts(JSON.parse(savedAlerts));
-        if (savedPlan && (savedPlan === 'starter' || savedPlan === 'pro' || savedPlan === 'enterprise')) {
-          setActivePlan(savedPlan);
-        }
-        if (savedUser) {
-          const parsedUser: UserProfile = JSON.parse(savedUser);
-          setUserProfile(parsedUser);
-          if (parsedUser.signedIn) {
-            setViewMode('app');
-          }
-        }
-      } catch {
-        // Ignore storage errors
-      } finally {
+      if (!fbUser) {
+        workspaceLoadedRef.current = false;
+        setUserProfile(DEFAULT_USER);
+        setPositions([]);
+        setAlerts([]);
+        setStarredSymbols(DEFAULT_STARTER_WATCHLIST);
         setHydrated(true);
+        return;
+      }
+
+      try {
+        const { workspace, isNewUser } = await loadOrCreateUserWorkspace(
+          {
+            uid: fbUser.uid,
+            email: fbUser.email,
+            displayName: fbUser.displayName,
+            photoURL: fbUser.photoURL,
+          },
+          pendingPlanRef.current
+        );
+        if (!active) return;
+
+        workspaceLoadedRef.current = true;
+        setUserProfile({
+          signedIn: true,
+          uid: workspace.uid,
+          displayName: workspace.displayName,
+          email: workspace.email,
+          photoURL: workspace.photoURL,
+          twoFactorEnabled: true,
+          cloudSynced: true,
+        });
+        setActivePlan(workspace.plan);
+        setPositions(workspace.positions);
+        setStarredSymbols(workspace.watchlist);
+        setAlerts(workspace.alerts);
+
+        const targetSym = pendingSymbolRef.current || workspace.selectedSymbol || 'NVDA';
+        setSelectedSymbol(targetSym);
+        pendingSymbolRef.current = undefined;
+
+        if (explicitSignInRef.current || isNewUser) {
+          setViewMode('app');
+          showToast(
+            isNewUser
+              ? `${t.terminal.toastWelcomeNew} ${workspace.displayName}`
+              : `${t.terminal.toastWelcomeBack} ${workspace.displayName}`
+          );
+          explicitSignInRef.current = false;
+        }
+        pendingPlanRef.current = undefined;
+      } finally {
+        if (active) setHydrated(true);
       }
     });
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, []);
+  }, [showToast, t.terminal.toastWelcomeBack, t.terminal.toastWelcomeNew]);
 
+  // Auto-save personal user workspace to Cloud Firestore on changes
   useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem('pulsetrade_watchlist', JSON.stringify(starredSymbols));
-    } catch {
-      // Ignore storage errors
+    if (!hydrated || !userProfile.signedIn || !userProfile.uid || !workspaceLoadedRef.current) {
+      return;
     }
-  }, [starredSymbols, hydrated]);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem('pulsetrade_positions', JSON.stringify(positions));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [positions, hydrated]);
+    const uid = userProfile.uid;
+    const timer = setTimeout(() => {
+      saveUserWorkspace(uid, {
+        positions,
+        watchlist: starredSymbols,
+        alerts,
+        plan: activePlan,
+        selectedSymbol,
+      });
+    }, 450);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem('pulsetrade_alerts', JSON.stringify(alerts));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [alerts, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem('pulsetrade_plan', activePlan);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [activePlan, hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem('pulsetrade_session_v2', JSON.stringify(userProfile));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [userProfile, hydrated]);
+    return () => clearTimeout(timer);
+  }, [
+    hydrated,
+    userProfile.signedIn,
+    userProfile.uid,
+    positions,
+    starredSymbols,
+    alerts,
+    activePlan,
+    selectedSymbol,
+  ]);
 
   // Evaluate active price alerts whenever stock quotes update
   const evaluateAlerts = useCallback(
@@ -391,49 +415,30 @@ export default function Home() {
     setIsAuthModalOpen(true);
   };
 
-  const handleTryDemo = () => {
-    setUserProfile({
-      displayName: 'Demo Trader',
-      email: 'demo@pulsetrade.app',
-      signedIn: true,
-      twoFactorEnabled: true,
-      sessionId: `ba_demo_${Math.random().toString(36).slice(2, 10)}`,
-    });
-    setActivePlan('pro');
-    setActiveTab('terminal');
-    setViewMode('app');
-    showToast(t.terminal.toastDemoSignedIn);
+  const handleGoogleSignIn = async (preferredPlan?: PlanTier) => {
+    pendingPlanRef.current = preferredPlan;
+    explicitSignInRef.current = true;
+    await signInWithGooglePopup();
   };
 
-  const handleSignOut = () => {
-    setUserProfile((prev) => ({ ...prev, signedIn: false }));
+  const handleSignOut = async () => {
+    await signOutFirebase();
+    workspaceLoadedRef.current = false;
+    setUserProfile(DEFAULT_USER);
+    setPositions([]);
+    setAlerts([]);
+    setStarredSymbols(DEFAULT_STARTER_WATCHLIST);
     setIsAuthModalOpen(false);
     setViewMode('landing');
     showToast(t.terminal.toastSignedOut);
   };
 
-  const handleAuthSuccess = (
-    nextUser: UserProfile,
-    nextPlan: PlanTier,
-    mode: 'signin' | 'signup' | 'demo' | 'update'
-  ) => {
-    setUserProfile(nextUser);
-    setActivePlan(nextPlan);
-    if (mode !== 'update') {
-      setViewMode('app');
-    }
-    if (mode === 'signup') {
-      showToast(`${t.terminal.toastWelcomeNew} ${nextUser.displayName}`);
-    } else if (mode === 'signin') {
-      showToast(`${t.terminal.toastWelcomeBack} ${nextUser.displayName}`);
-    } else if (mode === 'demo') {
-      showToast(t.terminal.toastDemoSignedIn);
-    } else {
-      showToast(t.terminal.toastSettingsUpdated);
-    }
-  };
-
   const handleEnterTerminal = (sym?: string) => {
+    if (!userProfile.signedIn) {
+      pendingSymbolRef.current = sym;
+      openLogin();
+      return;
+    }
     if (sym) {
       handleSelectGlobalSymbol(sym);
     }
@@ -478,10 +483,10 @@ export default function Home() {
           indices={indices}
           isSignedIn={userProfile.signedIn}
           userDisplayName={userProfile.displayName}
+          userPhotoURL={userProfile.photoURL}
           activePlan={activePlan}
           onOpenLogin={openLogin}
           onOpenSignup={openSignup}
-          onTryDemo={handleTryDemo}
           onEnterTerminal={handleEnterTerminal}
           onOpenSymbolSearch={openSymbolSearch}
           onSignOut={handleSignOut}
@@ -505,6 +510,7 @@ export default function Home() {
             onSignOut={handleSignOut}
             userDisplayName={userProfile.displayName}
             userInitials={userInitials}
+            userPhotoURL={userProfile.photoURL}
             isSignedIn={userProfile.signedIn}
           />
 
@@ -794,7 +800,7 @@ export default function Home() {
                 setActiveTab('terminal');
               }}
               onResetDemo={() => {
-                setPositions(DEFAULT_POSITIONS);
+                setPositions(SAMPLE_POSITIONS);
                 showToast(t.terminal.toastDemoRestored);
               }}
             />
@@ -859,7 +865,7 @@ export default function Home() {
           initialSymbol={selectedSymbol}
           onAddPosition={(newPos) => {
             setPositions((prev) => [newPos, ...prev]);
-            showToast(`${t.terminal.toastPositionAdded} ${newPos.shares} ${newPos.symbol} @ $${newPos.buyPrice.toFixed(2)}`);
+            showToast(`${t.terminal.toastPositionAdded} ${newPos.shares} ${newPos.symbol} @ ${formatAssetPrice(newPos.buyPrice, stocks[newPos.symbol])}`);
           }}
         />
       )}
@@ -875,7 +881,7 @@ export default function Home() {
           onAddAlert={(newAlert) => {
             setAlerts((prev) => [newAlert, ...prev]);
             const condLabel = newAlert.condition === 'above' ? t.alertModal.above : t.alertModal.below;
-            showToast(`${t.terminal.toastAlertCreated} ${newAlert.symbol} (${condLabel}) $${newAlert.targetPrice.toFixed(2)}`);
+            showToast(`${t.terminal.toastAlertCreated} ${newAlert.symbol} (${condLabel}) ${formatAssetPrice(newAlert.targetPrice, stocks[newAlert.symbol])}`);
           }}
           onDeleteAlert={(id) => setAlerts((prev) => prev.filter((a) => a.id !== id))}
         />
@@ -929,15 +935,20 @@ export default function Home() {
           starredSymbols={starredSymbols}
           onToggleStar={handleToggleStar}
           onSelectSymbol={(sym) => {
-            handleSelectGlobalSymbol(sym);
-            setActiveTab('terminal');
-            setViewMode('app');
+            if (!userProfile.signedIn) {
+              pendingSymbolRef.current = sym;
+              openLogin();
+            } else {
+              handleSelectGlobalSymbol(sym);
+              setActiveTab('terminal');
+              setViewMode('app');
+            }
           }}
           initialCategory={searchInitialCategory}
         />
       )}
 
-      {/* Global Auth Modal (works from both Landing Page and Dashboard) */}
+      {/* Global Auth Modal (Google OAuth 2.0) */}
       {isAuthModalOpen && (
         <AuthModal
           isOpen={isAuthModalOpen}
@@ -946,7 +957,8 @@ export default function Home() {
           activePlan={activePlan}
           initialFlow={authInitialFlow}
           preselectedPlan={authPreselectedPlan}
-          onAuthSuccess={handleAuthSuccess}
+          onGoogleSignIn={handleGoogleSignIn}
+          onChangePlan={handleSelectPlan}
           onSignOut={handleSignOut}
         />
       )}

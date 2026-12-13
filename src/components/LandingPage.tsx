@@ -1,25 +1,28 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { StockData, AssetCategory } from '../data/stocks';
+import React, { useState, useMemo, useEffect } from 'react';
+import Image from 'next/image';
+import { StockData, AssetCategory, MARKET_NEWS, NewsItem } from '../data/stocks';
 import {
   ASSET_CATEGORIES,
   formatAssetPrice,
   getPriceDecimals,
 } from '../data/marketCatalog';
 import { TickerTape, IndexQuote } from './TickerTape';
-import { PlanTier } from './AuthModal';
+import StockChart from './StockChart';
+import { GoogleLogoSvg, PlanTier } from './AuthModal';
 import { usePreferences } from '../context/PreferencesContext';
 import {
   translateSentiment,
   getLocalizedBaselineInsight,
   translateCategoryLabel,
   translateTypeBadge,
+  translateRelativeTime,
+  translateNewsItem,
 } from '../lib/i18n';
 import {
   Activity,
   CandlestickChart,
-  Brain,
   Bell,
   ArrowRight,
   Check,
@@ -28,8 +31,9 @@ import {
   Moon,
   ShieldCheck,
   Lock,
-  Cpu,
+  Cloud,
   Globe,
+  ExternalLink,
 } from 'lucide-react';
 
 interface LandingPageProps {
@@ -37,16 +41,18 @@ interface LandingPageProps {
   indices: IndexQuote[];
   isSignedIn: boolean;
   userDisplayName?: string;
+  userPhotoURL?: string | null;
   activePlan: PlanTier;
   onOpenLogin: () => void;
   onOpenSignup: (plan?: PlanTier) => void;
-  onTryDemo: () => void;
   onEnterTerminal: (symbol?: string) => void;
   onOpenSymbolSearch?: (category?: 'all' | AssetCategory) => void;
   onSignOut: () => void;
 }
 
-const PREVIEW_SYMBOLS = ['NVDA', 'BTC', 'XAUUSD', 'EURUSD', 'SPY', 'NQ1!', 'THYAO.IS'];
+const PREVIEW_SYMBOLS = ['NVDA', 'BTC', 'XAUUSD', 'EURUSD', 'SPY', 'THYAO.IS'];
+const CHART_SHOWCASE_SYMBOLS = ['NVDA', 'XAUUSD', 'BTC', 'EURUSD', 'USDTRY', 'SPY', 'THYAO.IS'];
+const RESEARCH_SHOWCASE_SYMBOLS = ['NVDA', 'XAUUSD', 'BTC', 'USDTRY', 'THYAO.IS'];
 const ALL_SCREENER_SYMBOLS = [
   'NVDA',
   'AAPL',
@@ -69,20 +75,99 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   indices,
   isSignedIn,
   userDisplayName,
+  userPhotoURL,
   activePlan,
   onOpenLogin,
   onOpenSignup,
-  onTryDemo,
   onEnterTerminal,
   onOpenSymbolSearch,
   onSignOut,
 }) => {
   const { lang, setLang, theme, toggleTheme, t } = usePreferences();
+
+  // Hero mini-terminal symbol
   const [previewSymbol, setPreviewSymbol] = useState<string>('NVDA');
+  // Section 1 (#markets) screener filter
   const [screenerCategory, setScreenerCategory] = useState<'all' | AssetCategory>('all');
+  // Section 2 (#charting) interactive charting showcase
+  const [showcaseSymbol, setShowcaseSymbol] = useState<string>('NVDA');
+  const [showcaseTf, setShowcaseTf] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
+  const [showcaseLiveStock, setShowcaseLiveStock] = useState<StockData | null>(null);
+  // Section 3 (#ai-signals) research brief + live news wire
+  const [researchSymbol, setResearchSymbol] = useState<string>('NVDA');
+  const [wireNews, setWireNews] = useState<NewsItem[]>(MARKET_NEWS);
+
+  const scrollToSection = (id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  // Fetch non-1D chart ranges on demand for the #charting interactive showcase
+  useEffect(() => {
+    if (showcaseTf === '1D') {
+      Promise.resolve().then(() => setShowcaseLiveStock(null));
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/stocks?symbol=${encodeURIComponent(showcaseSymbol)}&range=${showcaseTf}`
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.stock) {
+          setShowcaseLiveStock(data.stock as StockData);
+        }
+      } catch {
+        // fallback cleanly to stocks[showcaseSymbol]
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [showcaseSymbol, showcaseTf]);
+
+  // Fetch live financial news wire for #ai-signals
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/news');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && Array.isArray(data.news) && data.news.length > 0) {
+          setWireNews(data.news);
+        }
+      } catch {
+        // keep default MARKET_NEWS
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const previewStock = stocks[previewSymbol] || stocks['NVDA'];
   const previewDec = getPriceDecimals(previewStock);
+  const previewSeries = useMemo(() => previewStock?.history['1D'] || [], [previewStock]);
+  const previewInsight = useMemo(
+    () => (previewStock ? getLocalizedBaselineInsight(previewStock, lang) : null),
+    [previewStock, lang]
+  );
+
+  const chartShowcaseStock =
+    showcaseLiveStock && showcaseLiveStock.symbol === showcaseSymbol
+      ? showcaseLiveStock
+      : stocks[showcaseSymbol] || stocks['NVDA'];
+
+  const researchStock = stocks[researchSymbol] || stocks['NVDA'];
+  const researchInsight = useMemo(
+    () => (researchStock ? getLocalizedBaselineInsight(researchStock, lang) : null),
+    [researchStock, lang]
+  );
 
   const screenerStocks = useMemo(() => {
     if (screenerCategory === 'all') {
@@ -94,17 +179,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       (s) => (s.category || 'stocks') === screenerCategory
     );
   }, [stocks, screenerCategory]);
-  const previewSeries = useMemo(
-    () => previewStock?.history['1D'] || [],
-    [previewStock]
-  );
 
-  const previewInsight = useMemo(
-    () => (previewStock ? getLocalizedBaselineInsight(previewStock, lang) : null),
-    [previewStock, lang]
-  );
-
-  // Build mini candlestick + SMA-20 + volume geometry
+  // Build mini candlestick + SMA-20 + volume geometry for Hero Preview
   const candleGeometry = useMemo(() => {
     const w = 380;
     const h = 112;
@@ -123,7 +199,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     );
     const minP = Math.min(...allPrices);
     const maxP = Math.max(...allPrices);
-    const rangeP = maxP - minP || Math.max(maxP * 0.015, 1);
+    const rangeP = maxP - minP || Math.max(maxP * 0.015, 0.001);
     const padMin = minP - rangeP * 0.08;
     const padRange = rangeP * 1.16;
 
@@ -195,28 +271,48 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-7">
-            <a href="#" className="flex items-center gap-2 select-none">
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              className="flex items-center gap-2 select-none cursor-pointer"
+            >
               <div className="w-7 h-7 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center font-black text-sm tracking-tighter">
                 P
               </div>
               <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm tracking-tight">
                 {t.common.brand}
               </span>
-            </a>
+            </button>
 
             <nav className="hidden lg:flex items-center gap-5 text-xs text-zinc-600 dark:text-zinc-400">
-              <a href="#markets" className="hover:text-zinc-950 dark:hover:text-white transition">
+              <button
+                type="button"
+                onClick={() => scrollToSection('markets')}
+                className="hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              >
                 {t.landing.navMarkets}
-              </a>
-              <a href="#charting" className="hover:text-zinc-950 dark:hover:text-white transition">
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('charting')}
+                className="hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              >
                 {t.landing.navCharting}
-              </a>
-              <a href="#ai-signals" className="hover:text-zinc-950 dark:hover:text-white transition">
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('ai-signals')}
+                className="hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              >
                 {t.landing.navAiSignals}
-              </a>
-              <a href="#pricing" className="hover:text-zinc-950 dark:hover:text-white transition">
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('pricing')}
+                className="hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              >
                 {t.landing.navPricing}
-              </a>
+              </button>
             </nav>
           </div>
 
@@ -226,7 +322,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`px-2 py-0.5 rounded transition ${
+                className={`px-2 py-0.5 rounded transition cursor-pointer ${
                   lang === 'en'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -237,7 +333,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLang('tr')}
-                className={`px-2 py-0.5 rounded transition ${
+                className={`px-2 py-0.5 rounded transition cursor-pointer ${
                   lang === 'tr'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -251,7 +347,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition"
+              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
               title={theme === 'dark' ? t.common.switchToLight : t.common.switchToDark}
             >
               {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
@@ -262,32 +358,47 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-transparent transition whitespace-nowrap"
+                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-transparent transition whitespace-nowrap cursor-pointer"
                 >
                   {t.landing.logIn}
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenSignup('starter')}
-                  className="px-3 sm:px-3.5 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-xs whitespace-nowrap"
+                  className="px-3 sm:px-3.5 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-xs whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {t.landing.openAccount}
+                  <GoogleLogoSvg className="w-3.5 h-3.5 shrink-0" />
+                  <span>{t.landing.openAccount}</span>
                 </button>
               </>
             ) : (
               <>
-                {userDisplayName && (
-                  <span className="hidden md:inline text-xs text-zinc-500 dark:text-zinc-400 mr-1">
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="hidden md:inline-flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white mr-1 cursor-pointer"
+                >
+                  {userPhotoURL && (
+                    <Image
+                      src={userPhotoURL}
+                      alt={userDisplayName || 'Account'}
+                      width={22}
+                      height={22}
+                      unoptimized
+                      className="w-5.5 h-5.5 rounded-full object-cover border border-zinc-200 dark:border-zinc-700"
+                    />
+                  )}
+                  <span>
                     {t.landing.hiUser}{' '}
-                    <span className="text-zinc-900 dark:text-zinc-200 font-medium">
-                      {userDisplayName.split(/\s+/)[0]}
+                    <span className="text-zinc-900 dark:text-zinc-100 font-medium">
+                      {userDisplayName?.split(/\s+/)[0]}
                     </span>
                   </span>
-                )}
+                </button>
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 transition inline-flex items-center gap-1"
+                  className="px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 transition inline-flex items-center gap-1 cursor-pointer"
                 >
                   <LogOut size={12} />
                   <span className="hidden sm:inline">{t.landing.logOut}</span>
@@ -295,7 +406,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onEnterTerminal()}
-                  className="px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1 whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                 >
                   <span>{t.landing.openTerminal}</span>
                   <ArrowRight size={12} />
@@ -309,21 +420,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* Live Indices Ribbon */}
       <TickerTape
         indices={indices}
-        onSelectTicker={() => {
-          if (isSignedIn) onEnterTerminal();
-          else onOpenLogin();
+        onSelectTicker={(sym) => {
+          onEnterTerminal(sym);
         }}
       />
 
-      {/* Hero Trading Showcase */}
+      {/* Hero Showcase */}
       <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-10 sm:pt-14 pb-12 sm:pb-16">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Copy */}
-          <div className="lg:col-span-6 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono text-zinc-700 dark:text-zinc-300 shadow-2xs">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{t.landing.heroBadge}</span>
-            </div>
+          <div className="lg:col-span-6 space-y-5">
+            <p className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-500 dark:text-zinc-400">
+              {t.landing.heroMarketsLine}
+            </p>
 
             <h1 className="text-3xl sm:text-5xl font-semibold text-zinc-950 dark:text-white tracking-tight leading-[1.1]">
               {t.landing.heroTitle}
@@ -339,16 +448,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenSignup('starter')}
-                    className="px-5 py-2.5 text-xs sm:text-sm font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-sm"
+                    className="px-5 py-2.5 text-xs sm:text-sm font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-sm inline-flex items-center gap-2 cursor-pointer"
                   >
-                    {t.landing.ctaStartFree}
+                    <GoogleLogoSvg className="w-4 h-4 shrink-0" />
+                    <span>{t.landing.ctaGoogleStart}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={onTryDemo}
-                    className="px-4 py-2.5 text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg transition inline-flex items-center gap-1.5"
+                    onClick={() => scrollToSection('markets')}
+                    className="px-4 py-2.5 text-xs sm:text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-lg transition inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <span>{t.landing.ctaLaunchDemo}</span>
+                    <span>{t.landing.ctaExploreMarkets}</span>
                     <ArrowRight size={14} />
                   </button>
                 </>
@@ -356,7 +466,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onEnterTerminal()}
-                  className="px-5 py-2.5 text-xs sm:text-sm font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1.5 shadow-sm"
+                  className="px-5 py-2.5 text-xs sm:text-sm font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <span>{t.landing.ctaOpenTerminal}</span>
                   <ArrowRight size={14} />
@@ -364,7 +474,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               )}
             </div>
 
-            {/* 4 Key Trading Stats */}
+            {/* 4 Grounded Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-zinc-200 dark:border-zinc-800/70">
               <div>
                 <span className="text-base font-semibold font-mono text-zinc-950 dark:text-white block">
@@ -401,73 +511,62 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Interactive Candlestick Workstation Preview */}
+          {/* Right Column: Clean Interactive Market Ticket Preview */}
           <div className="lg:col-span-6">
-            <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-xl dark:shadow-2xl">
-              {/* Workstation Bar */}
-              <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800/70 bg-zinc-50 dark:bg-zinc-900/50 flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+            <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-2xl overflow-hidden shadow-lg dark:shadow-2xl">
+              {/* Interactive Ticker Tabs */}
+              <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800/70 bg-zinc-50 dark:bg-zinc-900/40 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {PREVIEW_SYMBOLS.map((sym) => {
+                    const s = stocks[sym];
+                    const active = sym === previewSymbol;
+                    const up = (s?.changePercent ?? 0) >= 0;
+                    return (
+                      <button
+                        key={sym}
+                        type="button"
+                        onClick={() => setPreviewSymbol(sym)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-zinc-900 text-white dark:bg-zinc-800 dark:text-white font-semibold'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/40'
+                        }`}
+                      >
+                        <span>{sym}</span>
+                        {s && (
+                          <span
+                            className={
+                              up
+                                ? active
+                                  ? 'text-emerald-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                                : active
+                                ? 'text-rose-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }
+                          >
+                            {up ? `+${s.changePercent.toFixed(1)}%` : `${s.changePercent.toFixed(1)}%`}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
-                <span className="text-[11px] font-mono text-zinc-500">
-                  {t.landing.workstationUrl}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold shrink-0">
                   {t.common.live}
                 </span>
               </div>
 
-              {/* Interactive Ticker Tabs */}
-              <div className="px-4 py-2 border-b border-zinc-200 dark:border-zinc-800/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {PREVIEW_SYMBOLS.map((sym) => {
-                  const s = stocks[sym];
-                  const active = sym === previewSymbol;
-                  const up = (s?.changePercent ?? 0) >= 0;
-                  return (
-                    <button
-                      key={sym}
-                      type="button"
-                      onClick={() => setPreviewSymbol(sym)}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition flex items-center gap-1.5 whitespace-nowrap ${
-                        active
-                          ? 'bg-zinc-900 text-white dark:bg-zinc-800 dark:text-white font-semibold'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
-                      }`}
-                    >
-                      <span>{sym}</span>
-                      {s && (
-                        <span
-                          className={
-                            up
-                              ? active
-                                ? 'text-emerald-400'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                              : active
-                              ? 'text-rose-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }
-                        >
-                          {up ? `+${s.changePercent.toFixed(2)}%` : `${s.changePercent.toFixed(2)}%`}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Workstation Body */}
-              {previewStock && previewInsight && (
+              {previewStock && (
                 <div className="p-4 sm:p-5 space-y-4">
+                  {/* Header with Bid / Ask Spread */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        <span className="font-semibold text-base text-zinc-950 dark:text-white">
                           {previewStock.name}
                         </span>
-                        <span className="text-[10px] font-mono text-zinc-500 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-1.5 py-0.5 rounded">
+                        <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
                           {previewStock.exchange || 'NASDAQ'}
                         </span>
                       </div>
@@ -489,15 +588,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
                     </div>
 
-                    {/* Simulated Bid / Ask Spread Pills */}
+                    {/* Bid / Ask Spread Pills */}
                     <div className="flex items-center gap-1.5 text-[10px] font-mono">
                       <div className="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400">
                         <span className="opacity-70 mr-1">{t.landing.bid}</span>
-                        <span className="font-semibold">{formatAssetPrice(bidPrice, previewStock)}</span>
+                        <span className="font-semibold">
+                          {formatAssetPrice(bidPrice, previewStock)}
+                        </span>
                       </div>
                       <div className="px-2 py-1 rounded bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400">
                         <span className="opacity-70 mr-1">{t.landing.ask}</span>
-                        <span className="font-semibold">{formatAssetPrice(askPrice, previewStock)}</span>
+                        <span className="font-semibold">
+                          {formatAssetPrice(askPrice, previewStock)}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -505,7 +608,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {/* Mini Candlestick + SMA-20 SVG Chart */}
                   <div className="h-32 w-full bg-zinc-50 dark:bg-zinc-950/70 border border-zinc-200 dark:border-zinc-800/60 rounded-xl p-2.5">
                     <svg viewBox="0 0 380 112" className="w-full h-full" preserveAspectRatio="none">
-                      {/* Grid Lines */}
                       {[20, 50, 80].map((gy) => (
                         <line
                           key={gy}
@@ -520,7 +622,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         />
                       ))}
 
-                      {/* Current Price Dashed Line */}
                       <line
                         x1="0"
                         y1={candleGeometry.currentY}
@@ -533,7 +634,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         vectorEffect="non-scaling-stroke"
                       />
 
-                      {/* Volume Bars */}
                       {candleGeometry.volBars.map((v, idx) => (
                         <rect
                           key={`v-${idx}`}
@@ -547,20 +647,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         />
                       ))}
 
-                      {/* SMA-20 Overlay */}
                       {candleGeometry.smaPath && (
                         <path
                           d={candleGeometry.smaPath}
                           fill="none"
                           stroke="#f59e0b"
-                          strokeWidth="1.3"
+                          strokeWidth="1.2"
                           strokeDasharray="3 2"
                           opacity="0.85"
                           vectorEffect="non-scaling-stroke"
                         />
                       )}
 
-                      {/* Candlesticks */}
                       {candleGeometry.candles.map((c, idx) => (
                         <g key={`c-${idx}`}>
                           <line
@@ -569,7 +667,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             x2={c.x}
                             y2={c.wickBottom}
                             stroke={c.isUp ? gainColor : lossColor}
-                            strokeWidth="1.2"
+                            strokeWidth="1.1"
                             vectorEffect="non-scaling-stroke"
                           />
                           <rect
@@ -589,75 +687,53 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="grid grid-cols-5 gap-1.5 text-[10px] sm:text-[11px] font-mono">
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.open}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.open, previewStock)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">
+                        {formatAssetPrice(previewStock.open, previewStock)}
+                      </span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.high}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.high, previewStock)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">
+                        {formatAssetPrice(previewStock.high, previewStock)}
+                      </span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.low}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.low, previewStock)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">
+                        {formatAssetPrice(previewStock.low, previewStock)}
+                      </span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
-                      <span className="text-zinc-500 block text-[9px]">{t.landing.week52HighShort}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.week52High, previewStock)}</span>
+                      <span className="text-zinc-500 block text-[9px]">
+                        {t.landing.week52HighShort}
+                      </span>
+                      <span className="text-zinc-900 dark:text-zinc-200">
+                        {formatAssetPrice(previewStock.week52High, previewStock)}
+                      </span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.volShort}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200 truncate block">{previewStock.volume}</span>
-                    </div>
-                  </div>
-
-                  {/* AI Quantitative Signal Bar */}
-                  <div className="bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-                      <span className="text-zinc-700 dark:text-zinc-300 font-medium">
-                        {t.landing.aiSignalLabel}:{' '}
-                        <span
-                          className={
-                            previewInsight.sentiment === 'Bullish'
-                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                              : previewInsight.sentiment === 'Bearish'
-                              ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                              : 'text-zinc-700 dark:text-zinc-200 font-semibold'
-                          }
-                        >
-                          {translateSentiment(previewInsight.sentiment, lang)} ({previewInsight.sentimentScore}%)
-                        </span>
+                      <span className="text-zinc-900 dark:text-zinc-200 truncate block">
+                        {previewStock.volume}
                       </span>
-                      <div className="flex items-center gap-3 text-[10px] text-zinc-500 dark:text-zinc-400">
-                        <span>
-                          {t.landing.supportLabel}: {formatAssetPrice(previewInsight.technicalLevels.support, previewStock)}
-                        </span>
-                        <span>
-                          {t.landing.targetLabel}:{' '}
-                          <strong className="text-zinc-900 dark:text-zinc-200">
-                            {formatAssetPrice(previewInsight.technicalLevels.targetPrice, previewStock)}
-                          </strong>
-                        </span>
-                      </div>
                     </div>
-                    <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-relaxed line-clamp-2">
-                      {previewInsight.summary}
-                    </p>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-0.5">
-                    <span className="text-[11px] text-zinc-500 font-mono">
-                      {t.landing.previewHint}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        isSignedIn ? onEnterTerminal(previewSymbol) : onOpenLogin()
-                      }
-                      className="text-xs font-medium text-zinc-900 dark:text-white hover:opacity-75 inline-flex items-center gap-1 transition whitespace-nowrap"
-                    >
-                      <span>{t.landing.openFullChartTrade}</span>
-                      <ArrowRight size={13} />
-                    </button>
-                  </div>
+                  {previewInsight && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-1 border-t border-zinc-100 dark:border-zinc-800/60">
+                      <span className="text-zinc-500 dark:text-zinc-400">
+                        {t.landing.previewHint}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onEnterTerminal(previewSymbol)}
+                        className="text-xs font-sans font-medium text-zinc-900 dark:text-white hover:opacity-75 inline-flex items-center gap-1 transition whitespace-nowrap cursor-pointer"
+                      >
+                        <span>{t.landing.openFullChartTrade}</span>
+                        <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -665,10 +741,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Live Market Screener */}
+      {/* SECTION 1: LIVE MULTI-ASSET SCREENER (#markets) */}
       <section
         id="markets"
-        className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-10 border-t border-zinc-200 dark:border-zinc-800/60"
+        className="scroll-mt-16 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-10 border-t border-zinc-200 dark:border-zinc-800/60"
       >
         <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
           <div>
@@ -684,9 +760,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             onClick={() =>
               onOpenSymbolSearch
                 ? onOpenSymbolSearch(screenerCategory)
-                : isSignedIn
-                ? onEnterTerminal()
-                : onTryDemo()
+                : onEnterTerminal()
             }
             className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white font-mono inline-flex items-center gap-1 transition cursor-pointer"
           >
@@ -798,7 +872,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => (isSignedIn ? onEnterTerminal(s.symbol) : onTryDemo())}
+                        onClick={() => onEnterTerminal(s.symbol)}
                         className="font-sans text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 transition cursor-pointer"
                       >
                         {t.landing.tradeBtn}
@@ -850,7 +924,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={() => (isSignedIn ? onEnterTerminal(s.symbol) : onTryDemo())}
+                    onClick={() => onEnterTerminal(s.symbol)}
                     className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:underline mt-0.5 cursor-pointer"
                   >
                     {t.landing.tradeBtn}
@@ -862,75 +936,300 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Trading Capabilities */}
+      {/* SECTION 2: DEDICATED TECHNICAL CHARTING (#charting) */}
       <section
         id="charting"
-        className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-10 border-t border-zinc-200 dark:border-zinc-800/60"
+        className="scroll-mt-16 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-12 border-t border-zinc-200 dark:border-zinc-800/60"
       >
-        <div className="mb-6">
-          <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500">
-            {t.landing.featuresKicker}
-          </span>
-          <h2 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-tight mt-0.5">
-            {t.landing.featuresTitle}
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 space-y-2 shadow-2xs">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-200">
-              <Activity size={16} />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left 7 Cols: Interactive Multi-Timeframe Chart */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {CHART_SHOWCASE_SYMBOLS.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => setShowcaseSymbol(sym)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-mono transition cursor-pointer whitespace-nowrap ${
+                      showcaseSymbol === sym
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold'
+                        : 'bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => onEnterTerminal(showcaseSymbol)}
+                className="text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>{t.landing.openFullChartTrade}</span>
+                <ArrowRight size={12} />
+              </button>
             </div>
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              {t.landing.feat1Title}
-            </h3>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              {t.landing.feat1Desc}
-            </p>
+
+            {chartShowcaseStock && (
+              <StockChart
+                stock={chartShowcaseStock}
+                timeframe={showcaseTf}
+                setTimeframe={setShowcaseTf}
+                isLiveTicking
+              />
+            )}
           </div>
 
-          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 space-y-2 shadow-2xs">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-200">
-              <CandlestickChart size={16} />
+          {/* Right 5 Cols: Editorial Workflow Highlights */}
+          <div className="lg:col-span-5 space-y-6 lg:pt-8">
+            <div className="space-y-2">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500">
+                {t.landing.chartSectionKicker}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-tight">
+                {t.landing.chartSectionTitle}
+              </h2>
+              <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                {t.landing.chartSectionDesc}
+              </p>
             </div>
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              {t.landing.feat2Title}
-            </h3>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              {t.landing.feat2Desc}
-            </p>
-          </div>
 
-          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 space-y-2 shadow-2xs">
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-200">
-              <Bell size={16} />
-            </div>
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              {t.landing.feat3Title}
-            </h3>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              {t.landing.feat3Desc}
-            </p>
-          </div>
+            <div className="divide-y divide-zinc-200 dark:divide-zinc-800/70 border-y border-zinc-200 dark:border-zinc-800/70">
+              <div className="py-4 flex items-start gap-3">
+                <Activity size={16} className="text-zinc-700 dark:text-zinc-300 mt-0.5 shrink-0" />
+                <div>
+                  <h3 className="text-xs sm:text-sm font-semibold text-zinc-950 dark:text-white">
+                    {t.landing.feat1Title}
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                    {t.landing.feat1Desc}
+                  </p>
+                </div>
+              </div>
 
-          <div
-            id="ai-signals"
-            className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 space-y-2 shadow-2xs"
-          >
-            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-zinc-800 dark:text-zinc-200">
-              <Brain size={16} />
+              <div className="py-4 flex items-start gap-3">
+                <CandlestickChart
+                  size={16}
+                  className="text-zinc-700 dark:text-zinc-300 mt-0.5 shrink-0"
+                />
+                <div>
+                  <h3 className="text-xs sm:text-sm font-semibold text-zinc-950 dark:text-white">
+                    {t.landing.feat2Title}
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                    {t.landing.feat2Desc}
+                  </p>
+                </div>
+              </div>
+
+              <div className="py-4 flex items-start gap-3">
+                <Bell size={16} className="text-zinc-700 dark:text-zinc-300 mt-0.5 shrink-0" />
+                <div>
+                  <h3 className="text-xs sm:text-sm font-semibold text-zinc-950 dark:text-white">
+                    {t.landing.feat3Title}
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 leading-relaxed">
+                    {t.landing.feat3Desc}
+                  </p>
+                </div>
+              </div>
             </div>
-            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-              {t.landing.feat4Title}
-            </h3>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              {t.landing.feat4Desc}
-            </p>
           </div>
         </div>
       </section>
 
-      {/* Infrastructure & Security Strip */}
+      {/* SECTION 3: QUANTITATIVE BRIEF & LIVE NEWS WIRE (#ai-signals) */}
+      <section
+        id="ai-signals"
+        className="scroll-mt-16 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-12 border-t border-zinc-200 dark:border-zinc-800/60"
+      >
+        <div className="max-w-2xl mb-6 space-y-1.5">
+          <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500">
+            {t.landing.intelKicker}
+          </span>
+          <h2 className="text-xl sm:text-2xl font-semibold text-zinc-950 dark:text-white tracking-tight">
+            {t.landing.intelTitle}
+          </h2>
+          <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+            {t.landing.intelSubtitle}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left 6 Cols: Interactive Quantitative Brief */}
+          <div className="lg:col-span-6 bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-2xl p-5 space-y-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800/70">
+              <span className="text-xs font-semibold text-zinc-950 dark:text-white">
+                {t.landing.intelNoteHeader}
+              </span>
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {RESEARCH_SHOWCASE_SYMBOLS.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => setResearchSymbol(sym)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-mono transition cursor-pointer ${
+                      researchSymbol === sym
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-semibold'
+                        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white'
+                    }`}
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {researchStock && researchInsight && (
+              <div className="space-y-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-sm text-zinc-950 dark:text-white">
+                      {researchStock.name} ({researchStock.symbol})
+                    </div>
+                    <div className="font-mono text-zinc-500 dark:text-zinc-400 text-[11px]">
+                      {formatAssetPrice(researchStock.price, researchStock)}
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border ${
+                      researchInsight.sentiment === 'Bullish'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-400'
+                        : researchInsight.sentiment === 'Bearish'
+                        ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-400'
+                        : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {translateSentiment(researchInsight.sentiment, lang)} ({researchInsight.sentimentScore}/100)
+                  </span>
+                </div>
+
+                <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                  {researchInsight.summary}
+                </p>
+
+                {/* Support / Resistance / Target Strip */}
+                <div className="grid grid-cols-3 gap-2.5 font-mono">
+                  <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[10px] text-zinc-500 block">{t.landing.supportLabel}</span>
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {formatAssetPrice(researchInsight.technicalLevels.support, researchStock)}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[10px] text-zinc-500 block">
+                      {t.landing.resistanceLabel}
+                    </span>
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {formatAssetPrice(researchInsight.technicalLevels.resistance, researchStock)}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                    <span className="text-[10px] text-zinc-500 block">{t.landing.targetLabel}</span>
+                    <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      {formatAssetPrice(researchInsight.technicalLevels.targetPrice, researchStock)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Catalysts & Risks */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {t.ai.growthCatalysts}
+                    </span>
+                    <ul className="space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400">
+                      {researchInsight.catalysts.slice(0, 2).map((c, idx) => (
+                        <li key={idx} className="leading-snug">
+                          • {c}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-mono uppercase text-rose-600 dark:text-rose-400 font-semibold">
+                      {t.ai.downsideRisks}
+                    </span>
+                    <ul className="space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400">
+                      {researchInsight.risks.slice(0, 2).map((r, idx) => (
+                        <li key={idx} className="leading-snug">
+                          • {r}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right 6 Cols: Live Financial Wire */}
+          <div className="lg:col-span-6 bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-2xl overflow-hidden shadow-2xs flex flex-col">
+            <div className="px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800/70 flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-950 dark:text-white">
+                {t.landing.intelWireHeader}
+              </span>
+              <span className="text-[10px] font-mono text-zinc-500">{t.news.liveFeed}</span>
+            </div>
+
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60 flex-1">
+              {wireNews.slice(0, 4).map((item) => {
+                const loc = translateNewsItem(item, lang);
+                return (
+                  <div
+                    key={item.id}
+                    className="p-4 hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500 mb-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onEnterTerminal(item.relatedSymbol)}
+                          className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer"
+                        >
+                          {item.relatedSymbol}
+                        </button>
+                        <span>{item.source}</span>
+                        <span>• {translateRelativeTime(item.time, lang)}</span>
+                      </div>
+                      <span
+                        className={
+                          item.sentiment === 'Bullish'
+                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                            : item.sentiment === 'Bearish'
+                            ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                            : 'text-amber-600 dark:text-amber-300 font-semibold'
+                        }
+                      >
+                        {translateSentiment(item.sentiment, lang)}
+                      </span>
+                    </div>
+
+                    <h4 className="text-xs font-medium text-zinc-900 dark:text-zinc-100 leading-snug">
+                      {item.url ? (
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 hover:underline"
+                        >
+                          <span>{loc.title}</span>
+                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
+                        </a>
+                      ) : (
+                        loc.title
+                      )}
+                    </h4>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Account & Infrastructure Security Strip */}
       <section className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-8 border-t border-zinc-200 dark:border-zinc-800/60">
         <span className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 block mb-4">
           {t.landing.secKicker}
@@ -938,8 +1237,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { icon: Lock, title: t.landing.sec1Title, desc: t.landing.sec1Desc },
-            { icon: ShieldCheck, title: t.landing.sec2Title, desc: t.landing.sec2Desc },
-            { icon: Cpu, title: t.landing.sec3Title, desc: t.landing.sec3Desc },
+            { icon: Cloud, title: t.landing.sec2Title, desc: t.landing.sec2Desc },
+            { icon: ShieldCheck, title: t.landing.sec3Title, desc: t.landing.sec3Desc },
             { icon: Globe, title: t.landing.sec4Title, desc: t.landing.sec4Desc },
           ].map((item) => {
             const Icon = item.icon;
@@ -961,10 +1260,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
       </section>
 
-      {/* Pricing Section */}
+      {/* SECTION 4: MEMBERSHIP PLANS (#pricing) */}
       <section
         id="pricing"
-        className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-10 border-t border-zinc-200 dark:border-zinc-800/60"
+        className="scroll-mt-16 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-10 border-t border-zinc-200 dark:border-zinc-800/60"
       >
         <div className="text-center space-y-2 mb-8">
           <span className="text-[10px] font-mono text-zinc-500 uppercase tracking-widest">
@@ -1016,7 +1315,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('starter'))}
-              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition"
+              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
             >
               {isSignedIn && activePlan === 'starter'
                 ? t.landing.planBasicActiveCta
@@ -1061,7 +1360,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('pro'))}
-              className="mt-6 w-full py-2 rounded-lg bg-white hover:bg-zinc-100 text-zinc-950 font-medium text-xs transition shadow-sm"
+              className="mt-6 w-full py-2 rounded-lg bg-white hover:bg-zinc-100 text-zinc-950 font-medium text-xs transition shadow-sm cursor-pointer"
             >
               {isSignedIn && activePlan === 'pro'
                 ? t.landing.planProActiveCta
@@ -1106,7 +1405,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('enterprise'))}
-              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition"
+              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
             >
               {isSignedIn && activePlan === 'enterprise'
                 ? t.landing.planInstActiveCta
@@ -1129,37 +1428,47 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-[11px]">
-              <a href="#markets" className="hover:text-zinc-900 dark:hover:text-zinc-300 transition">
+              <button
+                type="button"
+                onClick={() => scrollToSection('markets')}
+                className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+              >
                 {t.landing.navMarkets}
-              </a>
-              <a href="#charting" className="hover:text-zinc-900 dark:hover:text-zinc-300 transition">
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('charting')}
+                className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+              >
                 {t.landing.navCharting}
-              </a>
-              <a href="#pricing" className="hover:text-zinc-900 dark:hover:text-zinc-300 transition">
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('ai-signals')}
+                className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+              >
+                {t.landing.navAiSignals}
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollToSection('pricing')}
+                className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+              >
                 {t.landing.navPricing}
-              </a>
+              </button>
               {!isSignedIn ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onOpenLogin}
-                    className="hover:text-zinc-900 dark:hover:text-zinc-300 transition"
-                  >
-                    {t.landing.logIn}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenSignup('starter')}
-                    className="hover:text-zinc-900 dark:hover:text-zinc-300 transition"
-                  >
-                    {t.landing.openAccount}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+                >
+                  {t.landing.logIn}
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => onEnterTerminal()}
-                  className="hover:text-zinc-900 dark:hover:text-zinc-300 transition"
+                  className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
                 >
                   {t.landing.openTerminal}
                 </button>
