@@ -195,8 +195,8 @@ export default function AuthModal({
                 <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
                   {t.authModal.selectPlanLabel}
                 </label>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['starter', 'pro', 'enterprise'] as PlanTier[]).map((p) => {
+                <div className="grid grid-cols-2 gap-2">
+                  {(['starter', 'pro'] as PlanTier[]).map((p) => {
                     const active = selectedPlan === p;
                     return (
                       <button
@@ -361,8 +361,8 @@ export default function AuthModal({
                   <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
                     {t.authModal.subscriptionTier}
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['starter', 'pro', 'enterprise'] as PlanTier[]).map((p) => {
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['starter', 'pro'] as PlanTier[]).map((p) => {
                       const active = activePlan === p;
                       return (
                         <button

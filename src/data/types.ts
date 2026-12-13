@@ -76,4 +76,6 @@ export interface NewsItem {
   score: number;
   summary: string;
   url?: string;
+  imageUrl?: string;
+  publishedAt?: number;
 }

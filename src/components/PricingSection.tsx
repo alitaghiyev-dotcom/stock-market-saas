@@ -1,20 +1,36 @@
 'use client';
 
 import React from 'react';
-import { Check, Cpu, Zap, Shield } from 'lucide-react';
+import { Check, Cpu, Zap, Sparkles } from 'lucide-react';
 import { PlanTier } from './AuthModal';
 import { usePreferences } from '../context/PreferencesContext';
 
 interface PricingSectionProps {
   activePlan: PlanTier;
+  planExpiresAt?: string | null;
   onSelectPlan: (plan: PlanTier) => void;
 }
 
-export default function PricingSection({ activePlan, onSelectPlan }: PricingSectionProps) {
-  const { t } = usePreferences();
+export default function PricingSection({
+  activePlan,
+  planExpiresAt,
+  onSelectPlan,
+}: PricingSectionProps) {
+  const { lang, t } = usePreferences();
+  const isTr = lang === 'tr';
+
+  const normalizedPlan: 'starter' | 'pro' = activePlan === 'starter' ? 'starter' : 'pro';
+
+  const formattedExpiry = planExpiresAt
+    ? new Date(planExpiresAt).toLocaleDateString(isTr ? 'tr-TR' : 'en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : null;
 
   const tiers: {
-    id: PlanTier;
+    id: 'starter' | 'pro';
     name: string;
     badge: string;
     price: string;
@@ -51,29 +67,14 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
         t.pricing.proFeat3,
         t.pricing.proFeat4,
       ],
-      cta: t.pricing.upgradeToPro,
+      cta: isTr ? 'Pro Trader Demo Başlat (30 Gün)' : 'Activate Pro Trader Demo (30 Days)',
       featured: true,
       icon: Cpu,
-    },
-    {
-      id: 'enterprise',
-      name: t.landing.planInstName,
-      badge: t.landing.planInstBadge,
-      price: t.landing.planInstPrice,
-      desc: t.pricing.instDesc,
-      features: [
-        t.pricing.instFeat1,
-        t.pricing.instFeat2,
-        t.pricing.instFeat3,
-        t.pricing.instFeat4,
-      ],
-      cta: t.pricing.selectInstitutional,
-      icon: Shield,
     },
   ];
 
   return (
-    <div className="space-y-8 animate-fadeIn">
+    <div className="max-w-4xl mx-auto space-y-8 animate-fadeIn">
       {/* Header */}
       <div className="text-center max-w-2xl mx-auto space-y-2">
         <span className="text-[11px] font-mono uppercase tracking-widest text-emerald-600 dark:text-emerald-400 font-semibold">
@@ -83,21 +84,23 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
           {t.pricing.title}
         </h2>
         <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400">
-          {t.pricing.subtitle}
+          {isTr
+            ? 'Sade ve şeffaf iki plan: Ücretsiz Basic ile başlayın veya tek tıkla 30 günlük Pro Trader demosunu aktifleştirin.'
+            : 'Two clean plans: start free with Basic or activate the 30-day Pro Trader demo in one click.'}
         </p>
       </div>
 
-      {/* Pricing Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+      {/* 2-Column Pricing Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {tiers.map((tier) => {
-          const isActive = activePlan === tier.id;
+          const isActive = normalizedPlan === tier.id;
           const Icon = tier.icon;
           return (
             <div
               key={tier.id}
               className={`rounded-2xl p-6 flex flex-col justify-between border transition-colors ${
                 tier.featured
-                  ? 'bg-zinc-900 dark:bg-[#141418] text-white border-zinc-800 dark:border-zinc-700 shadow-lg'
+                  ? 'bg-zinc-900 dark:bg-[#141418] text-white border-zinc-800 dark:border-zinc-700 shadow-xl'
                   : 'bg-white dark:bg-[#121215] text-zinc-900 dark:text-zinc-100 border-zinc-200 dark:border-zinc-800/80 shadow-xs dark:shadow-none'
               }`}
             >
@@ -113,11 +116,11 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
                     >
                       <Icon className="w-4 h-4" />
                     </div>
-                    <span className="text-sm font-semibold">{tier.name}</span>
+                    <span className="text-base font-semibold">{tier.name}</span>
                   </div>
 
                   <span
-                    className={`text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full ${
+                    className={`text-[10px] font-mono font-semibold px-2.5 py-0.5 rounded-full ${
                       isActive
                         ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                         : tier.featured
@@ -141,6 +144,14 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
                     {t.landing.planPerMonth}
                   </span>
                 </div>
+
+                {tier.id === 'pro' && isActive && formattedExpiry && (
+                  <p className="text-[11px] font-mono text-emerald-400 mb-2">
+                    {isTr
+                      ? `Aktif Demo • Bitiş: ${formattedExpiry}`
+                      : `Active Demo • Expires: ${formattedExpiry}`}
+                  </p>
+                )}
 
                 <p
                   className={`text-xs mb-5 ${
@@ -182,7 +193,7 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
                 type="button"
                 disabled={isActive}
                 onClick={() => onSelectPlan(tier.id)}
-                className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
+                className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default inline-flex items-center justify-center gap-1.5 ${
                   isActive
                     ? tier.featured
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
@@ -192,14 +203,15 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
                       : 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white'
                 }`}
               >
-                {isActive ? t.pricing.activeTier : tier.cta}
+                {tier.featured && !isActive && <Sparkles className="w-3.5 h-3.5" />}
+                <span>{isActive ? t.pricing.activeTier : tier.cta}</span>
               </button>
             </div>
           );
         })}
       </div>
 
-      {/* Commercial Plan Feature Comparison Table */}
+      {/* Clean 2-Plan Comparison Table */}
       <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-2xl overflow-hidden transition-colors shadow-xs dark:shadow-none">
         <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800/80">
           <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -216,10 +228,9 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
               <tr className="border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-900/50 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
                 <th className="py-3 px-5">{t.pricing.compFeature}</th>
                 <th className="py-3 px-4">{t.pricing.compBasic}</th>
-                <th className="py-3 px-4 text-emerald-700 dark:text-emerald-400">
+                <th className="py-3 px-5 text-emerald-700 dark:text-emerald-400">
                   {t.pricing.compPro}
                 </th>
-                <th className="py-3 px-5">{t.pricing.compInst}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-xs">
@@ -232,10 +243,9 @@ export default function PricingSection({ activePlan, onSelectPlan }: PricingSect
                     {row[0]}
                   </td>
                   <td className="py-3 px-4 text-zinc-600 dark:text-zinc-400">{row[1]}</td>
-                  <td className="py-3 px-4 font-medium text-zinc-900 dark:text-zinc-200">
+                  <td className="py-3 px-5 font-medium text-zinc-900 dark:text-zinc-200">
                     {row[2]}
                   </td>
-                  <td className="py-3 px-5 text-zinc-700 dark:text-zinc-300">{row[3]}</td>
                 </tr>
               ))}
             </tbody>

@@ -4,11 +4,29 @@ import { formatAssetPrice, getPriceDecimals } from '@/data/marketCatalog';
 import { Language, translateSentiment } from '@/lib/i18n';
 
 interface InsightRequestBody {
-  mode: 'analysis' | 'chat';
+  mode: 'analysis' | 'analyze' | 'chat';
   stock: StockData;
   question?: string;
   headlines?: string[];
   lang?: Language;
+}
+
+function computeRsi14(prices: number[]): number | null {
+  if (prices.length < 5) return null;
+  let gains = 0;
+  let losses = 0;
+  const start = Math.max(1, prices.length - 14);
+  for (let i = start; i < prices.length; i++) {
+    const diff = prices[i] - prices[i - 1];
+    if (diff > 0) gains += diff;
+    else losses += Math.abs(diff);
+  }
+  const count = prices.length - start;
+  const avgGain = gains / count;
+  const avgLoss = losses / count;
+  if (avgLoss === 0) return avgGain === 0 ? 50 : 82;
+  const rs = avgGain / avgLoss;
+  return Math.round(100 - 100 / (1 + rs));
 }
 
 function buildQuantitativeAnalysis(stock: StockData, lang: Language) {
@@ -19,9 +37,11 @@ function buildQuantitativeAnalysis(stock: StockData, lang: Language) {
   const posIn52W = Math.round(((price - week52Low) / range52) * 100);
   const latestPoints = stock.history['1D'] || [];
   const lastMa20 = latestPoints[latestPoints.length - 1]?.ma20 ?? price;
+  const rsi14 = computeRsi14(latestPoints.map((p) => p.price));
   const aboveSma = price >= lastMa20;
 
-  let score = 55 + Math.round(changePercent * 3.5) + (aboveSma ? 8 : -6);
+  const rsiAdjust = rsi14 !== null ? (rsi14 >= 60 ? 5 : rsi14 <= 40 ? -5 : 0) : 0;
+  let score = 55 + Math.round(changePercent * 3.5) + (aboveSma ? 8 : -6) + rsiAdjust;
   score = Math.min(94, Math.max(22, score));
   const sentiment: 'Bullish' | 'Bearish' | 'Neutral' =
     score >= 64 ? 'Bullish' : score <= 42 ? 'Bearish' : 'Neutral';
@@ -185,12 +205,17 @@ export async function POST(req: NextRequest) {
     }
 
     const geminiKey = process.env.GEMINI_API_KEY;
+    const isAnalysisMode = mode === 'analysis' || mode === 'analyze';
 
     if (geminiKey) {
+      const latestPoints = stock.history?.['1D'] || [];
+      const rsi14 = computeRsi14(latestPoints.map((p) => p.price));
+      const lastMa20 = latestPoints[latestPoints.length - 1]?.ma20;
       const contextLines = [
-        `Asset: ${stock.name} (${stock.symbol}), Sector: ${stock.sector}`,
-        `Live Price: $${stock.price}, Session Change: ${stock.changePercent}%, Open: $${stock.open}, Day Range: $${stock.low}-$${stock.high}`,
-        `52-Week Range: $${stock.week52Low}-$${stock.week52High}, Volume: ${stock.volume}, P/E: ${stock.peRatio || 'N/A'}`,
+        `Asset: ${stock.name} (${stock.symbol}), Sector: ${stock.sector}, Exchange: ${stock.exchange || 'Global'}`,
+        `Live Price: ${formatAssetPrice(stock.price, stock)}, Session Change: ${stock.changePercent}%, Open: ${formatAssetPrice(stock.open, stock)}, Day Range: ${formatAssetPrice(stock.low, stock)} - ${formatAssetPrice(stock.high, stock)}`,
+        `52-Week Range: ${formatAssetPrice(stock.week52Low, stock)} - ${formatAssetPrice(stock.week52High, stock)}, Volume: ${stock.volume}, P/E: ${stock.peRatio || 'N/A'}`,
+        lastMa20 ? `SMA-20: ${formatAssetPrice(lastMa20, stock)}${rsi14 !== null ? `, RSI-14: ${rsi14}` : ''}` : '',
         headlines.length > 0 ? `Recent Headlines: ${headlines.slice(0, 4).join(' | ')}` : '',
       ]
         .filter(Boolean)
@@ -198,17 +223,16 @@ export async function POST(req: NextRequest) {
 
       const languageInstruction =
         resolvedLang === 'tr'
-          ? 'Write all descriptive prose fields (summary, catalysts, risks, or chat reply) in fluent, professional financial Turkish. Keep the JSON "sentiment" field strictly one of "Bullish" | "Bearish" | "Neutral".'
+          ? 'Write all descriptive prose fields (summary, catalysts, risks, or chat reply) in fluent, natural, professional financial Turkish. Keep the JSON "sentiment" field strictly one of "Bullish" | "Bearish" | "Neutral".'
           : 'Write all responses in clear, concise financial English.';
 
-      const prompt =
-        mode === 'analysis'
-          ? `You are an institutional equity research analyst. ${languageInstruction} Given the live market data below, return ONLY valid JSON (no markdown fences) matching this exact schema:
+      const prompt = isAnalysisMode
+        ? `You are an institutional equity & crypto research analyst. ${languageInstruction} Given the live market data below, return ONLY valid JSON (no markdown fences) matching this exact schema:
 {"sentiment":"Bullish"|"Bearish"|"Neutral","sentimentScore":number(0-100),"summary":string(max 45 words),"catalysts":[string,string,string],"risks":[string,string],"technicalLevels":{"support":number,"resistance":number,"targetPrice":number}}
 
 Live Market Data:
 ${contextLines}`
-          : `You are an institutional financial research copilot. ${languageInstruction} Answer the user's question concisely (max 70 words) using the live numbers provided. Do not give personalized financial advice disclaimers, just objective market synthesis.
+        : `You are PulseTrade AI Copilot, an institutional financial research assistant. ${languageInstruction} Answer the user's question directly and thoughtfully (max 90 words) using the live numbers provided. Be concrete, cite exact levels when helpful, and do not add boilerplate disclaimers.
 
 Live Market Data:
 ${contextLines}
@@ -225,7 +249,7 @@ User Question: ${question}`;
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: {
                 temperature: 0.3,
-                maxOutputTokens: 500,
+                maxOutputTokens: 600,
               },
             }),
           }
@@ -243,7 +267,7 @@ User Question: ${question}`;
             });
           }
 
-          if (mode === 'analysis' && rawText) {
+          if (isAnalysisMode && rawText) {
             const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
             const parsed = JSON.parse(cleaned);
             return NextResponse.json({

@@ -14,6 +14,18 @@ const nextConfig: NextConfig = {
         protocol: 'https',
         hostname: 'www.google.com',
       },
+      {
+        protocol: 'https',
+        hostname: 'media.zenfs.com',
+      },
+      {
+        protocol: 'https',
+        hostname: 's.yimg.com',
+      },
+      {
+        protocol: 'https',
+        hostname: '**.yimg.com',
+      },
     ],
   },
   turbopack: {

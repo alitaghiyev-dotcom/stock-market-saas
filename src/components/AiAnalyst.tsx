@@ -52,13 +52,13 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
         const res = await fetch('/api/ai-insight', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: 'analyze', stock, lang }),
+          body: JSON.stringify({ mode: 'analysis', stock, lang }),
         });
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled && data.insight) {
           setInsight(data.insight);
-          setProvider(data.provider === 'gemini' ? 'gemini' : 'quant');
+          setProvider(String(data.provider || '').startsWith('gemini') ? 'gemini' : 'quant');
         }
       } catch {
         // Keep baseline localized insight gracefully
@@ -82,13 +82,13 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
       const res = await fetch('/api/ai-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'analyze', stock, lang }),
+        body: JSON.stringify({ mode: 'analysis', stock, lang }),
       });
       if (res.ok) {
         const data = await res.json();
         if (data.insight) {
           setInsight(data.insight);
-          setProvider(data.provider === 'gemini' ? 'gemini' : 'quant');
+          setProvider(String(data.provider || '').startsWith('gemini') ? 'gemini' : 'quant');
         }
       }
     } catch {
@@ -117,6 +117,9 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
         return;
       }
       const data = await res.json();
+      if (data.provider) {
+        setProvider(String(data.provider).startsWith('gemini') ? 'gemini' : 'quant');
+      }
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', text: data.reply || t.ai.unableReply },

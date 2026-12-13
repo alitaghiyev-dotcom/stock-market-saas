@@ -1196,48 +1196,75 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="p-4 hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors"
+                    className="p-4 hover:bg-zinc-50 dark:hover:bg-zinc-900/40 transition-colors flex items-start gap-3"
                   >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500 mb-1">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onEnterTerminal(item.relatedSymbol)}
-                          className="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer"
-                        >
-                          {item.relatedSymbol}
-                        </button>
-                        <span>{item.source}</span>
-                        <span>• {translateRelativeTime(item.time, lang)}</span>
-                      </div>
-                      <span
-                        className={
-                          item.sentiment === 'Bullish'
-                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
-                            : item.sentiment === 'Bearish'
-                            ? 'text-rose-600 dark:text-rose-400 font-semibold'
-                            : 'text-amber-600 dark:text-amber-300 font-semibold'
-                        }
+                    {item.imageUrl ? (
+                      <a
+                        href={item.url || '#'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="relative w-16 h-14 sm:w-20 sm:h-16 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 shrink-0 block"
                       >
-                        {translateSentiment(item.sentiment, lang)}
-                      </span>
-                    </div>
+                        <Image
+                          src={item.imageUrl}
+                          alt={loc.title}
+                          fill
+                          unoptimized
+                          sizes="80px"
+                          className="object-cover"
+                        />
+                      </a>
+                    ) : (
+                      <div className="w-16 h-14 sm:w-20 sm:h-16 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center shrink-0">
+                        <AssetIcon symbol={item.relatedSymbol} size="sm" />
+                      </div>
+                    )}
 
-                    <h4 className="text-xs font-medium text-zinc-900 dark:text-zinc-100 leading-snug">
-                      {item.url ? (
-                        <a
-                          href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 hover:underline"
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500 mb-1 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => onEnterTerminal(item.relatedSymbol)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-700 cursor-pointer"
+                          >
+                            <AssetIcon symbol={item.relatedSymbol} size="xs" />
+                            <span>{item.relatedSymbol}</span>
+                          </button>
+                          <span className="font-semibold text-zinc-600 dark:text-zinc-300">
+                            {item.source}
+                          </span>
+                          <span>• {translateRelativeTime(item.time, lang)}</span>
+                        </div>
+                        <span
+                          className={
+                            item.sentiment === 'Bullish'
+                              ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                              : item.sentiment === 'Bearish'
+                              ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                              : 'text-amber-600 dark:text-amber-300 font-semibold'
+                          }
                         >
-                          <span>{loc.title}</span>
-                          <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0" />
-                        </a>
-                      ) : (
-                        loc.title
-                      )}
-                    </h4>
+                          {translateSentiment(item.sentiment, lang)}
+                        </span>
+                      </div>
+
+                      <h4 className="text-xs font-medium text-zinc-900 dark:text-zinc-100 leading-snug">
+                        {item.url ? (
+                          <a
+                            href={item.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-start gap-1 hover:underline"
+                          >
+                            <span>{loc.title}</span>
+                            <ExternalLink className="w-3 h-3 text-zinc-400 shrink-0 mt-0.5" />
+                          </a>
+                        ) : (
+                          loc.title
+                        )}
+                      </h4>
+                    </div>
                   </div>
                 );
               })}
@@ -1294,9 +1321,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 max-w-5xl mx-auto">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-3xl mx-auto">
           {/* Basic */}
-          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 flex flex-col justify-between shadow-2xs">
+          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-6 flex flex-col justify-between shadow-2xs">
             <div>
               <div className="flex justify-between items-center mb-3">
                 <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
@@ -1332,7 +1359,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('starter'))}
-              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              className="mt-6 w-full py-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
             >
               {isSignedIn && activePlan === 'starter'
                 ? t.landing.planBasicActiveCta
@@ -1341,7 +1368,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
 
           {/* Pro Trader */}
-          <div className="bg-zinc-900 text-white dark:bg-[#18181c] border border-zinc-800 dark:border-zinc-700 rounded-xl p-5 flex flex-col justify-between shadow-xl">
+          <div className="bg-zinc-900 text-white dark:bg-[#18181c] border border-zinc-800 dark:border-zinc-700 rounded-xl p-6 flex flex-col justify-between shadow-xl">
             <div>
               <div className="flex justify-between items-center mb-3">
                 <h3 className="text-sm font-semibold text-white">{t.landing.planProName}</h3>
@@ -1377,56 +1404,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('pro'))}
-              className="mt-6 w-full py-2 rounded-lg bg-white hover:bg-zinc-100 text-zinc-950 font-medium text-xs transition shadow-sm cursor-pointer"
+              className="mt-6 w-full py-2.5 rounded-lg bg-white hover:bg-zinc-100 text-zinc-950 font-medium text-xs transition shadow-sm cursor-pointer"
             >
-              {isSignedIn && activePlan === 'pro'
+              {isSignedIn && activePlan !== 'starter'
                 ? t.landing.planProActiveCta
                 : t.landing.planProCta}
-            </button>
-          </div>
-
-          {/* Institutional API */}
-          <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-5 flex flex-col justify-between shadow-2xs">
-            <div>
-              <div className="flex justify-between items-center mb-3">
-                <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
-                  {t.landing.planInstName}
-                </h3>
-                <span className="text-[10px] bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 px-2 py-0.5 rounded font-mono">
-                  {t.landing.planInstBadge}
-                </span>
-              </div>
-              <div className="mb-5">
-                <span className="text-3xl font-bold text-zinc-950 dark:text-white font-mono">
-                  {t.landing.planInstPrice}
-                </span>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400 ml-1">
-                  {t.landing.planPerMonth}
-                </span>
-              </div>
-              <ul className="space-y-2.5 text-xs text-zinc-600 dark:text-zinc-400">
-                <li className="flex items-center gap-2">
-                  <Check size={13} className="text-zinc-900 dark:text-zinc-200" />
-                  <span>{t.pricing.instFeat1}</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check size={13} className="text-zinc-900 dark:text-zinc-200" />
-                  <span>{t.pricing.instFeat2}</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <Check size={13} className="text-zinc-900 dark:text-zinc-200" />
-                  <span>{t.pricing.instFeat3}</span>
-                </li>
-              </ul>
-            </div>
-            <button
-              type="button"
-              onClick={() => (isSignedIn ? onEnterTerminal() : onOpenSignup('enterprise'))}
-              className="mt-6 w-full py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
-            >
-              {isSignedIn && activePlan === 'enterprise'
-                ? t.landing.planInstActiveCta
-                : t.landing.planInstCta}
             </button>
           </div>
         </div>

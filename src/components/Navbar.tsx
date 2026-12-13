@@ -303,6 +303,18 @@ export default function Navbar({
             </button>
           </div>
 
+          {/* Mobile Quick Search Button */}
+          {onOpenSymbolSearch && (
+            <button
+              type="button"
+              onClick={onOpenSymbolSearch}
+              aria-label={t.navbar.searchPlaceholder}
+              className="sm:hidden w-8 h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 flex items-center justify-center cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           {/* Theme Toggle (Sun / Moon) */}
           <button
             type="button"
@@ -314,13 +326,13 @@ export default function Navbar({
             {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
-          {/* Add Trade CTA */}
+          {/* Buy / Sell CTA */}
           <button
             type="button"
             onClick={openPortfolioModal}
-            className="hidden sm:inline-flex items-center px-3 h-8 rounded-md text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white transition-colors cursor-pointer shrink-0"
+            className="hidden sm:inline-flex items-center px-3 h-8 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer shrink-0"
           >
-            {t.navbar.addTrade}
+            {lang === 'tr' ? 'Al / Sat' : 'Buy / Sell'}
           </button>
 
           {/* Auth / Profile */}

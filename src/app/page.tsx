@@ -9,8 +9,10 @@ import TickerTape, { IndexQuote } from '../components/TickerTape';
 import StockChart from '../components/StockChart';
 import Watchlist from '../components/Watchlist';
 import AiAnalyst from '../components/AiAnalyst';
+import AiSignalsHub from '../components/AiSignalsHub';
 import PortfolioTracker, { Position } from '../components/PortfolioTracker';
-import TradeModal from '../components/TradeModal';
+import QuickOrderPanel, { TradeOrderPayload } from '../components/QuickOrderPanel';
+import ProWelcomeModal from '../components/ProWelcomeModal';
 import AlertModal, { PriceAlert } from '../components/AlertModal';
 import AuthModal, { UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
 import SymbolSearchModal from '../components/SymbolSearchModal';
@@ -25,6 +27,7 @@ import {
   subscribeToFirebaseAuth,
 } from '../lib/firebase';
 import {
+  DEFAULT_PAPER_CASH,
   DEFAULT_STARTER_WATCHLIST,
   loadOrCreateUserWorkspace,
   saveUserWorkspace,
@@ -65,9 +68,9 @@ export default function Home() {
   const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
   const [mobileCategory, setMobileCategory] = useState<'all' | AssetCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isProWelcomeOpen, setIsProWelcomeOpen] = useState(false);
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [searchInitialCategory, setSearchInitialCategory] = useState<'all' | AssetCategory>('all');
   const [authInitialFlow, setAuthInitialFlow] = useState<AuthFlowMode>('signin');
@@ -77,8 +80,11 @@ export default function Home() {
   const [dataSource, setDataSource] = useState<string>('connecting...');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
+  const [cashBalance, setCashBalance] = useState<number>(DEFAULT_PAPER_CASH);
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [activePlan, setActivePlan] = useState<PlanTier>('starter');
+  const [planStartedAt, setPlanStartedAt] = useState<string | null>(null);
+  const [planExpiresAt, setPlanExpiresAt] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile>(DEFAULT_USER);
   const [hydrated, setHydrated] = useState(false);
 
@@ -118,6 +124,9 @@ export default function Home() {
         workspaceLoadedRef.current = false;
         setUserProfile(DEFAULT_USER);
         setPositions([]);
+        setCashBalance(DEFAULT_PAPER_CASH);
+        setPlanStartedAt(null);
+        setPlanExpiresAt(null);
         setAlerts([]);
         setStarredSymbols(DEFAULT_STARTER_WATCHLIST);
         setHydrated(true);
@@ -147,6 +156,9 @@ export default function Home() {
           cloudSynced: true,
         });
         setActivePlan(workspace.plan);
+        setPlanStartedAt(workspace.planStartedAt ?? null);
+        setPlanExpiresAt(workspace.planExpiresAt ?? null);
+        setCashBalance(workspace.cashBalance ?? DEFAULT_PAPER_CASH);
         setPositions(workspace.positions);
         setStarredSymbols(workspace.watchlist);
         setAlerts(workspace.alerts);
@@ -186,9 +198,12 @@ export default function Home() {
     const timer = setTimeout(() => {
       saveUserWorkspace(uid, {
         positions,
+        cashBalance,
         watchlist: starredSymbols,
         alerts,
         plan: activePlan,
+        planStartedAt,
+        planExpiresAt,
         selectedSymbol,
       });
     }, 450);
@@ -199,9 +214,12 @@ export default function Home() {
     userProfile.signedIn,
     userProfile.uid,
     positions,
+    cashBalance,
     starredSymbols,
     alerts,
     activePlan,
+    planStartedAt,
+    planExpiresAt,
     selectedSymbol,
   ]);
 
@@ -506,14 +524,105 @@ export default function Home() {
   };
 
   const handleSelectPlan = (plan: PlanTier) => {
-    setActivePlan(plan);
-    const label =
-      plan === 'enterprise'
-        ? t.authModal.planEnterprise
-        : plan === 'pro'
-          ? t.authModal.planPro
-          : t.authModal.planStarter;
-    showToast(`${t.terminal.toastPlanSwitched} ${label}`);
+    const normalized: PlanTier = plan === 'starter' ? 'starter' : 'pro';
+    setActivePlan(normalized);
+
+    if (normalized === 'pro') {
+      const nowIso = new Date().toISOString();
+      const expiryIso = new Date(Date.now() + 30 * 86400000).toISOString();
+      setPlanStartedAt(nowIso);
+      setPlanExpiresAt(expiryIso);
+      setIsProWelcomeOpen(true);
+      showToast(
+        lang === 'tr'
+          ? 'Tebrikler! 30 günlük Pro Trader demo aboneliğiniz aktifleşti.'
+          : 'Congratulations! Your 30-day Pro Trader demo is now active.'
+      );
+    } else {
+      setPlanStartedAt(null);
+      setPlanExpiresAt(null);
+      showToast(`${t.terminal.toastPlanSwitched} ${t.authModal.planStarter}`);
+    }
+  };
+
+  const handleExecuteOrder = (order: TradeOrderPayload) => {
+    const stockRef = stocks[order.symbol];
+    const priceLabel = stockRef
+      ? formatAssetPrice(order.executionPrice, stockRef)
+      : `$${order.executionPrice.toFixed(2)}`;
+
+    if (order.side === 'buy') {
+      setCashBalance((prev) => Math.max(0, Number((prev - order.totalUsd).toFixed(2))));
+      setPositions((prev) => {
+        const existingIdx = prev.findIndex((p) => p.symbol === order.symbol);
+        if (existingIdx >= 0) {
+          const existing = prev[existingIdx];
+          const totalShares = existing.shares + order.quantity;
+          const weightedAvg =
+            (existing.shares * existing.buyPrice + order.quantity * order.executionPrice) /
+            totalShares;
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...existing,
+            shares: Number(totalShares.toFixed(6)),
+            buyPrice: Number(weightedAvg.toFixed(4)),
+          };
+          return updated;
+        }
+        return [
+          {
+            id: `pos-${Date.now()}`,
+            symbol: order.symbol,
+            shares: Number(order.quantity.toFixed(6)),
+            buyPrice: order.executionPrice,
+          },
+          ...prev,
+        ];
+      });
+      showToast(
+        lang === 'tr'
+          ? `Alım gerçekleşti: ${order.quantity} ${order.symbol} @ ${priceLabel}`
+          : `Bought ${order.quantity} ${order.symbol} @ ${priceLabel}`
+      );
+    } else {
+      setCashBalance((prev) => Number((prev + order.totalUsd).toFixed(2)));
+      setPositions((prev) => {
+        let remainingToSell = order.quantity;
+        const next: Position[] = [];
+        for (const p of prev) {
+          if (p.symbol !== order.symbol || remainingToSell <= 0) {
+            next.push(p);
+            continue;
+          }
+          if (p.shares <= remainingToSell + 0.000001) {
+            remainingToSell -= p.shares;
+          } else {
+            next.push({
+              ...p,
+              shares: Number((p.shares - remainingToSell).toFixed(6)),
+            });
+            remainingToSell = 0;
+          }
+        }
+        return next;
+      });
+      showToast(
+        lang === 'tr'
+          ? `Satış gerçekleşti: ${order.quantity} ${order.symbol} @ ${priceLabel}`
+          : `Sold ${order.quantity} ${order.symbol} @ ${priceLabel}`
+      );
+    }
+  };
+
+  const scrollToSpotOrder = (sym?: string) => {
+    if (sym) {
+      handleSelectGlobalSymbol(sym);
+    }
+    setActiveTab('terminal');
+    setTimeout(() => {
+      const el = document.getElementById('spot-order-panel');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
   };
 
   const openLogin = () => {
@@ -614,7 +723,7 @@ export default function Home() {
             setSearchQuery={setSearchQuery}
             onSelectGlobalSymbol={handleSelectGlobalSymbol}
             onOpenSymbolSearch={() => openSymbolSearch('all')}
-            openPortfolioModal={() => setIsTradeModalOpen(true)}
+            openPortfolioModal={() => scrollToSpotOrder()}
             openAuthModal={() => {
               setAuthInitialFlow('signin');
               setIsAuthModalOpen(true);
@@ -832,10 +941,10 @@ export default function Home() {
                 </button>
 
                 <button
-                  onClick={() => setIsTradeModalOpen(true)}
-                  className="bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-medium px-3 py-1.5 rounded-lg transition shadow-sm cursor-pointer"
+                  onClick={() => scrollToSpotOrder()}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition shadow-sm cursor-pointer"
                 >
-                  {t.terminal.addPositionBtn}
+                  {lang === 'tr' ? 'Al / Sat' : 'Buy / Sell'}
                 </button>
               </div>
             </div>
@@ -862,6 +971,17 @@ export default function Home() {
                   setTimeframe={setTimeframe}
                   isLiveTicking={dataSource.startsWith('live')}
                 />
+
+                {/* Binance-Style Spot Buy / Sell Panel */}
+                <div id="spot-order-panel" className="scroll-mt-20">
+                  <QuickOrderPanel
+                    key={currentStock.symbol}
+                    stock={currentStock}
+                    cashBalance={cashBalance}
+                    positions={positions}
+                    onExecuteOrder={handleExecuteOrder}
+                  />
+                </div>
 
                 {/* Fundamental Metrics */}
                 <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 transition-colors shadow-xs dark:shadow-none">
@@ -917,13 +1037,19 @@ export default function Home() {
               stocks={stocks}
               positions={positions}
               setPositions={setPositions}
-              onOpenTradeModal={() => setIsTradeModalOpen(true)}
+              cashBalance={cashBalance}
+              activePlan={activePlan}
+              planStartedAt={planStartedAt}
+              planExpiresAt={planExpiresAt}
+              onGoToTrade={(sym) => scrollToSpotOrder(sym)}
+              onGoToPlans={() => setActiveTab('pricing')}
               onSelectStock={(sym) => {
                 setSelectedSymbol(sym);
                 setActiveTab('terminal');
               }}
               onResetDemo={() => {
                 setPositions(SAMPLE_POSITIONS);
+                setCashBalance(DEFAULT_PAPER_CASH);
                 showToast(t.terminal.toastDemoRestored);
               }}
             />
@@ -932,32 +1058,15 @@ export default function Home() {
 
         {/* VIEW 3: AI INTELLIGENCE ROOM */}
         {activeTab === 'ai' && (
-          <div className="max-w-4xl mx-auto animate-fadeIn space-y-3">
-            <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors shadow-xs dark:shadow-none">
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">{t.ai.dedicatedTitle}</h2>
-                <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.ai.dedicatedSubtitle}</span>
-              </div>
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
-                {Object.keys(stocks).map((sym) => (
-                  <button
-                    key={sym}
-                    onClick={() => setSelectedSymbol(sym)}
-                    className={`px-2.5 py-1 text-xs font-mono rounded-md transition whitespace-nowrap cursor-pointer ${
-                      selectedSymbol === sym
-                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-medium'
-                        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {sym}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="min-h-[500px]">
-              <AiAnalyst key={`${currentStock.symbol}-${lang}`} stock={currentStock} />
-            </div>
-          </div>
+          <AiSignalsHub
+            stocks={stocks}
+            selectedSymbol={selectedSymbol}
+            onSelectSymbol={(sym) => setSelectedSymbol(sym)}
+            onOpenInTerminal={(sym) => {
+              setSelectedSymbol(sym);
+              setActiveTab('terminal');
+            }}
+          />
         )}
 
         {/* VIEW 4: NEWS */}
@@ -975,23 +1084,22 @@ export default function Home() {
 
         {/* VIEW 5: PRICING */}
         {activeTab === 'pricing' && (
-          <PricingSection activePlan={activePlan} onSelectPlan={handleSelectPlan} />
+          <PricingSection
+            activePlan={activePlan}
+            planExpiresAt={planExpiresAt}
+            onSelectPlan={handleSelectPlan}
+          />
         )}
       </main>
 
-      {/* Trade Modal (mounts fresh with live selectedSymbol & price) */}
-      {isTradeModalOpen && (
-        <TradeModal
-          isOpen={isTradeModalOpen}
-          onClose={() => setIsTradeModalOpen(false)}
-          stocks={stocks}
-          initialSymbol={selectedSymbol}
-          onAddPosition={(newPos) => {
-            setPositions((prev) => [newPos, ...prev]);
-            showToast(`${t.terminal.toastPositionAdded} ${newPos.shares} ${newPos.symbol} @ ${formatAssetPrice(newPos.buyPrice, stocks[newPos.symbol])}`);
-          }}
-        />
-      )}
+      {/* Pro Trader Welcome & Feature Tour Modal */}
+      <ProWelcomeModal
+        isOpen={isProWelcomeOpen}
+        onClose={() => setIsProWelcomeOpen(false)}
+        planExpiresAt={planExpiresAt}
+        onGoToTerminal={() => setActiveTab('terminal')}
+        onGoToPortfolio={() => setActiveTab('portfolio')}
+      />
 
       {/* Price Alert Modal */}
       {isAlertModalOpen && (
