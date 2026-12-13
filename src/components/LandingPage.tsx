@@ -92,7 +92,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [screenerCategory, setScreenerCategory] = useState<'all' | AssetCategory>('all');
   // Section 2 (#charting) interactive charting showcase
   const [showcaseSymbol, setShowcaseSymbol] = useState<string>('NVDA');
-  const [showcaseTf, setShowcaseTf] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
+  const [showcaseTf, setShowcaseTf] = useState<'15M' | '1D' | '1W' | '1M' | '1Y'>('1D');
   const [showcaseLiveStock, setShowcaseLiveStock] = useState<StockData | null>(null);
   // Section 3 (#ai-signals) research brief + live news wire
   const [researchSymbol, setResearchSymbol] = useState<string>('NVDA');

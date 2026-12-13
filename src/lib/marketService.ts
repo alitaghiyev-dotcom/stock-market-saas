@@ -7,7 +7,7 @@ import {
 } from '../data/marketCatalog';
 import { INITIAL_STOCKS, MARKET_INDICES, StockData } from '../data/stocks';
 
-export type TimeframeKey = '1D' | '1W' | '1M' | '1Y';
+export type TimeframeKey = '15M' | '1D' | '1W' | '1M' | '1Y';
 
 export interface ChartPoint {
   time: string;
@@ -26,6 +26,7 @@ export interface IndexQuote {
 }
 
 const TIMEFRAME_PARAMS: Record<TimeframeKey, { range: string; interval: string }> = {
+  '15M': { range: '1d', interval: '1m' },
   '1D': { range: '1d', interval: '15m' },
   '1W': { range: '5d', interval: '1h' },
   '1M': { range: '1mo', interval: '1d' },
@@ -52,7 +53,7 @@ const INDEX_SYMBOLS: {
 ];
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
-const CACHE_TTL_MS = 3_000;
+const CACHE_TTL_MS = 1_000;
 const stockCache = new Map<string, { expires: number; data: StockData }>();
 
 let erCache: { expires: number; rates: Record<string, number> } | null = null;
@@ -72,7 +73,7 @@ function formatCompactNumber(value: number, prefix = ''): string {
 
 function formatTimestamp(tsSec: number, tf: TimeframeKey): string {
   const d = new Date(tsSec * 1000);
-  if (tf === '1D') {
+  if (tf === '15M' || tf === '1D') {
     return d.toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
@@ -158,6 +159,9 @@ function parseSeriesFromYahoo(
   }
 
   if (rawPoints.length === 0) return [];
+  if (tf === '15M') {
+    return computeSMA20(rawPoints.slice(-20), decimals);
+  }
   const maxPoints = 48;
   const step = rawPoints.length > maxPoints ? Math.ceil(rawPoints.length / maxPoints) : 1;
   const sampled = rawPoints.filter((_, idx) => idx % step === 0 || idx === rawPoints.length - 1);
@@ -352,6 +356,7 @@ function parseYahooResponseToStock(
   const week52Low = Number((meta.fiftyTwoWeekLow ?? base?.week52Low ?? low * 0.85).toFixed(decimals));
 
   const fallbackHistory = base?.history ?? {
+    '15M': series.slice(-20),
     '1D': series,
     '1W': series,
     '1M': series,

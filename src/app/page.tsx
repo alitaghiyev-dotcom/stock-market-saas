@@ -59,7 +59,7 @@ export default function Home() {
   const [stocks, setStocks] = useState<Record<string, StockData>>(INITIAL_STOCKS);
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
-  const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
+  const [timeframe, setTimeframe] = useState<'15M' | '1D' | '1W' | '1M' | '1Y'>('1D');
   const [starredSymbols, setStarredSymbols] = useState<string[]>(DEFAULT_STARTER_WATCHLIST);
   const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
   const [mobileCategory, setMobileCategory] = useState<'all' | AssetCategory>('all');
@@ -298,7 +298,7 @@ export default function Home() {
 
   // Fetch specific timeframe / global ticker from /api/stocks
   const fetchSymbolTimeframe = useCallback(
-    async (symbol: string, tf: '1D' | '1W' | '1M' | '1Y') => {
+    async (symbol: string, tf: '15M' | '1D' | '1W' | '1M' | '1Y') => {
       try {
         const res = await fetch(`/api/stocks?symbol=${encodeURIComponent(symbol)}&range=${tf}`);
         if (res.ok) {
@@ -307,6 +307,7 @@ export default function Home() {
             const liveStock: StockData = data.stock;
             setStocks((prev) => {
               const existing = prev[symbol];
+              const incomingTfSeries = liveStock.history[tf];
               const next = {
                 ...prev,
                 [symbol]: existing
@@ -315,7 +316,10 @@ export default function Home() {
                       ...liveStock,
                       history: {
                         ...existing.history,
-                        [tf]: liveStock.history[tf]?.length > 1 ? liveStock.history[tf] : existing.history[tf],
+                        [tf]:
+                          incomingTfSeries && incomingTfSeries.length > 1
+                            ? incomingTfSeries
+                            : existing.history[tf],
                       },
                     }
                   : liveStock,
@@ -369,6 +373,18 @@ export default function Home() {
                 ]
               : cur1D;
 
+          const cur15M = existing.history['15M'] || [];
+          const next15M =
+            cur15M.length > 0
+              ? [
+                  ...cur15M.slice(0, -1),
+                  {
+                    ...cur15M[cur15M.length - 1],
+                    price: nextPrice,
+                  },
+                ]
+              : cur15M;
+
           next[tick.symbol] = {
             ...existing,
             price: nextPrice,
@@ -378,6 +394,7 @@ export default function Home() {
             low: nextLow,
             history: {
               ...existing.history,
+              '15M': next15M,
               '1D': next1D,
             },
           };
@@ -434,16 +451,22 @@ export default function Home() {
     };
   }, [hydrated, syncAllMarkets]);
 
-  // Fast 4s live polling for the active symbol + immediate fetch on symbol/timeframe change
+  // Fast 1s live polling for the active symbol (with in-flight guard) + immediate fetch on change
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
     const runActiveFetch = async () => {
-      if (cancelled) return;
-      await fetchSymbolTimeframe(selectedSymbol, timeframe);
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        await fetchSymbolTimeframe(selectedSymbol, timeframe);
+      } finally {
+        inFlight = false;
+      }
     };
 
     runActiveFetch();
-    const fastTimer = setInterval(runActiveFetch, 4000);
+    const fastTimer = setInterval(runActiveFetch, 1000);
     return () => {
       cancelled = true;
       clearInterval(fastTimer);

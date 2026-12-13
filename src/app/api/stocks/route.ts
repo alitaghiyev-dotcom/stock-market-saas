@@ -7,7 +7,7 @@ import {
   TimeframeKey,
 } from '@/lib/marketService';
 
-const VALID_TIMEFRAMES: TimeframeKey[] = ['1D', '1W', '1M', '1Y'];
+const VALID_TIMEFRAMES: TimeframeKey[] = ['15M', '1D', '1W', '1M', '1Y'];
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);

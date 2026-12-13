@@ -323,6 +323,14 @@ export function buildCatalogStockData(inst: CatalogInstrument): StockData {
     currency: inst.currency,
     decimals: inst.decimals,
     history: {
+      '15M': generateBaselineSeries(
+        price,
+        inst.baseChangePct,
+        inst.decimals,
+        ['-15m', '-13m', '-11m', '-9m', '-7m', '-5m', '-3m', '-1m', 'Now'],
+        0.22,
+        seed + 1
+      ),
       '1D': generateBaselineSeries(
         price,
         inst.baseChangePct,

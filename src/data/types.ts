@@ -46,6 +46,7 @@ export interface StockData {
   currency?: string;
   decimals?: number;
   history: {
+    '15M'?: ChartPoint[];
     '1D': ChartPoint[];
     '1W': ChartPoint[];
     '1M': ChartPoint[];

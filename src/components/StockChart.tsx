@@ -8,12 +8,12 @@ import { usePreferences } from '../context/PreferencesContext';
 
 interface StockChartProps {
   stock: StockData;
-  timeframe?: '1D' | '1W' | '1M' | '1Y';
-  setTimeframe?: (tf: '1D' | '1W' | '1M' | '1Y') => void;
+  timeframe?: '15M' | '1D' | '1W' | '1M' | '1Y';
+  setTimeframe?: (tf: '15M' | '1D' | '1W' | '1M' | '1Y') => void;
   isLiveTicking?: boolean;
 }
 
-type Timeframe = '1D' | '1W' | '1M' | '1Y';
+type Timeframe = '15M' | '1D' | '1W' | '1M' | '1Y';
 type ChartMode = 'area' | 'candle';
 
 export default function StockChart({
@@ -260,7 +260,7 @@ export default function StockChart({
 
           {/* Timeframes */}
           <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
-            {(['1D', '1W', '1M', '1Y'] as Timeframe[]).map((tf) => (
+            {(['15M', '1D', '1W', '1M', '1Y'] as Timeframe[]).map((tf) => (
               <button
                 key={tf}
                 type="button"
