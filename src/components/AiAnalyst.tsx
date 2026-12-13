@@ -51,33 +51,6 @@ export default function AiAnalyst({ stock, isPro = true, onRequirePro }: AiAnaly
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/ai-insight', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ mode: 'analysis', stock, lang }),
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!cancelled && data.insight) {
-          setInsight(data.insight);
-          setProvider(String(data.provider || '').startsWith('gemini') ? 'gemini' : 'quant');
-        }
-      } catch {
-        // Keep baseline localized insight gracefully
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-    // Mount-only fetch because parent keys on symbol + lang
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isAsking]);
 
@@ -107,6 +80,7 @@ export default function AiAnalyst({ stock, isPro = true, onRequirePro }: AiAnaly
     const q = (promptText ?? question).trim();
     if (!q || isAsking) return;
 
+    const priorHistory = messages.slice(-10);
     setMessages((prev) => [...prev, { role: 'user', text: q }]);
     if (!promptText) setQuestion('');
     setIsAsking(true);
@@ -115,7 +89,7 @@ export default function AiAnalyst({ stock, isPro = true, onRequirePro }: AiAnaly
       const res = await fetch('/api/ai-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'chat', stock, question: q, lang }),
+        body: JSON.stringify({ mode: 'chat', stock, question: q, history: priorHistory, lang }),
       });
       if (!res.ok) {
         setMessages((prev) => [...prev, { role: 'assistant', text: t.ai.unableReply }]);
@@ -394,7 +368,7 @@ export default function AiAnalyst({ stock, isPro = true, onRequirePro }: AiAnaly
                     {m.role === 'user' ? t.ai.you : t.ai.agent}
                   </span>
                   <div
-                    className={`max-w-[92%] rounded-lg px-3 py-2 text-xs leading-relaxed ${
+                    className={`max-w-[92%] rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
                       m.role === 'user'
                         ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
                         : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800'

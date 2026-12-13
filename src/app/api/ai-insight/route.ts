@@ -3,10 +3,16 @@ import { StockData } from '@/data/stocks';
 import { formatAssetPrice, getPriceDecimals } from '@/data/marketCatalog';
 import { Language, translateSentiment } from '@/lib/i18n';
 
+interface ChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 interface InsightRequestBody {
   mode: 'analysis' | 'analyze' | 'chat';
   stock: StockData;
   question?: string;
+  history?: ChatTurn[];
   headlines?: string[];
   lang?: Language;
 }
@@ -197,7 +203,7 @@ function buildQuantitativeChatReply(stock: StockData, question: string, lang: La
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as InsightRequestBody;
-    const { mode, stock, question = '', headlines = [], lang = 'en' } = body;
+    const { mode, stock, question = '', history = [], headlines = [], lang = 'en' } = body;
     const resolvedLang: Language = lang === 'tr' ? 'tr' : 'en';
 
     if (!stock || !stock.symbol) {
@@ -223,21 +229,41 @@ export async function POST(req: NextRequest) {
 
       const languageInstruction =
         resolvedLang === 'tr'
-          ? 'Write all descriptive prose fields (summary, catalysts, risks, or chat reply) in fluent, natural, professional financial Turkish. Keep the JSON "sentiment" field strictly one of "Bullish" | "Bearish" | "Neutral".'
-          : 'Write all responses in clear, concise financial English.';
+          ? 'Her zaman doğal, akıcı, samimi ama profesyonel bir Türkçe ile konuş. Robotik kalıplardan ve her mesajda aynı cümleyi tekrarlamaktan kesinlikle kaçın.'
+          : 'Always respond in natural, conversational, sharp financial English. Never sound robotic or repeat canned templates.';
 
-      const prompt = isAnalysisMode
-        ? `You are an institutional equity & crypto research analyst. ${languageInstruction} Given the live market data below, return ONLY valid JSON (no markdown fences) matching this exact schema:
-{"sentiment":"Bullish"|"Bearish"|"Neutral","sentimentScore":number(0-100),"summary":string(max 45 words),"catalysts":[string,string,string],"risks":[string,string],"technicalLevels":{"support":number,"resistance":number,"targetPrice":number}}
+      const systemInstructionText = isAnalysisMode
+        ? `You are a senior institutional financial analyst for PulseTrade. ${languageInstruction} Keep the JSON "sentiment" field strictly one of "Bullish" | "Bearish" | "Neutral".`
+        : `Sen PulseTrade AI Copilot asistanısın — deneyimli, samimi ve anlaşılır konuşan bir piyasa analisti gibi sohbet edersin. ${languageInstruction}
+Kurallar:
+- Kullanıcının selamlaşma, takip sorusu veya genel sohbet mesajlarına doğal bir insan gibi karşılık ver; her seferinde robot gibi fiyat özeti yapıştırma.
+- Kullanıcı analiz, risk, hedef fiyat, strateji veya teknik görünüm sorduğunda aşağıdaki canlı piyasa verilerini (fiyat, değişim, RSI, SMA-20, 52H aralık) doğal cümlelerin içine yedirerek net ve faydalı cevaplar ver.
+- Yanıtların okunaklı, öz ve doğrudan soruya yönelik olsun (genelde 2-5 cümle veya kısa maddeler; kullanıcı detay isterse genişlet).
+- Asla bir önceki mesajını kelimesi kelimesine tekrarlama.
+
+Güncel Seçili Varlık Verileri (Canlı):
+${contextLines}`;
+
+      const analysisPrompt = `Given the live market data below, return ONLY valid JSON matching this exact schema:
+{"sentiment":"Bullish"|"Bearish"|"Neutral","sentimentScore":number(0-100),"summary":string(max 50 words),"catalysts":[string,string,string],"risks":[string,string],"technicalLevels":{"support":number,"resistance":number,"targetPrice":number}}
 
 Live Market Data:
-${contextLines}`
-        : `You are PulseTrade AI Copilot, an institutional financial research assistant. ${languageInstruction} Answer the user's question directly and thoughtfully (max 90 words) using the live numbers provided. Be concrete, cite exact levels when helpful, and do not add boilerplate disclaimers.
+${contextLines}`;
 
-Live Market Data:
-${contextLines}
+      const recentHistory = Array.isArray(history)
+        ? history
+            .filter((m) => m && typeof m.text === 'string' && m.text.trim().length > 0)
+            .slice(-10)
+            .map((m) => ({
+              role: m.role === 'user' ? 'user' : 'model',
+              parts: [{ text: m.text.trim() }],
+            }))
+        : [];
 
-User Question: ${question}`;
+      const chatContents = [
+        ...recentHistory,
+        { role: 'user', parts: [{ text: question.trim() || (resolvedLang === 'tr' ? 'Merhaba' : 'Hello') }] },
+      ];
 
       const geminiModels = [
         'gemini-3-flash-preview',
@@ -256,10 +282,14 @@ User Question: ${question}`;
                 'x-goog-api-key': geminiKey,
               },
               body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: { parts: [{ text: systemInstructionText }] },
+                contents: isAnalysisMode
+                  ? [{ role: 'user', parts: [{ text: analysisPrompt }] }]
+                  : chatContents,
                 generationConfig: {
-                  temperature: 0.3,
-                  maxOutputTokens: 700,
+                  temperature: isAnalysisMode ? 0.35 : 0.72,
+                  maxOutputTokens: isAnalysisMode ? 700 : 1024,
+                  thinkingConfig: { thinkingBudget: 0 },
                   ...(isAnalysisMode ? { responseMimeType: 'application/json' } : {}),
                 },
               }),
