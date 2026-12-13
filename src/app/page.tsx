@@ -770,7 +770,7 @@ export default function Home() {
   const activeAlertsCount = alerts.filter((a) => !a.triggered).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 font-sans selection:bg-zinc-300 dark:selection:bg-zinc-700 selection:text-zinc-900 dark:selection:text-white transition-colors">
+    <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-zinc-50 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 font-sans selection:bg-zinc-300 dark:selection:bg-zinc-700 selection:text-zinc-900 dark:selection:text-white transition-colors">
       {/* Global Toast Notification */}
       {toastMessage && (
         <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-white dark:bg-[#18181c] border border-zinc-200 dark:border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg max-w-[calc(100vw-1.5rem)]">

@@ -269,11 +269,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const isPreviewUp = (previewStock?.changePercent ?? 0) >= 0;
 
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 font-sans transition-colors">
+    <div className="min-h-screen w-full overflow-x-clip flex flex-col bg-zinc-50 text-zinc-900 dark:bg-[#09090b] dark:text-zinc-100 font-sans transition-colors">
       {/* Sticky Trading Header */}
-      <header className="sticky top-0 z-40 bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-7">
+      <header className="sticky top-0 z-40 w-full bg-white/90 dark:bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-4 lg:gap-7 min-w-0 shrink-0">
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -314,13 +314,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Language Switcher EN | TR */}
-            <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5 text-[11px] font-mono">
+            <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5 text-[10px] sm:text-[11px] font-mono">
               <button
                 type="button"
                 onClick={() => setLang('en')}
-                className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded transition cursor-pointer ${
                   lang === 'en'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -331,7 +331,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={() => setLang('tr')}
-                className={`px-2 py-0.5 rounded transition cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded transition cursor-pointer ${
                   lang === 'tr'
                     ? 'bg-white dark:bg-zinc-800 text-zinc-950 dark:text-white font-semibold shadow-2xs'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -345,7 +345,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer"
+              className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition cursor-pointer shrink-0"
               title={theme === 'dark' ? t.common.switchToLight : t.common.switchToDark}
             >
               {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
@@ -356,17 +356,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-transparent transition whitespace-nowrap cursor-pointer"
+                  className="hidden sm:inline-flex px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 bg-white dark:bg-transparent transition whitespace-nowrap cursor-pointer"
                 >
                   {t.landing.logIn}
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenSignup('starter')}
-                  className="px-3 sm:px-3.5 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-xs whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-2.5 sm:px-3.5 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition shadow-xs whitespace-nowrap inline-flex items-center gap-1.5 cursor-pointer shrink-0"
                 >
                   <GoogleLogoSvg className="w-3.5 h-3.5 shrink-0" />
-                  <span>{t.landing.openAccount}</span>
+                  <span className="sm:hidden">{lang === 'tr' ? 'Giriş' : 'Sign in'}</span>
+                  <span className="hidden sm:inline">{t.landing.openAccount}</span>
                 </button>
               </>
             ) : (
@@ -396,7 +397,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 transition inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2 sm:px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white rounded-lg border border-zinc-200 dark:border-zinc-800 transition inline-flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <LogOut size={12} />
                   <span className="hidden sm:inline">{t.landing.logOut}</span>
@@ -404,9 +405,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => onEnterTerminal()}
-                  className="px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  className="px-2.5 sm:px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 rounded-lg transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0"
                 >
-                  <span>{t.landing.openTerminal}</span>
+                  <span className="sm:hidden">Terminal</span>
+                  <span className="hidden sm:inline">{t.landing.openTerminal}</span>
                   <ArrowRight size={12} />
                 </button>
               </>
