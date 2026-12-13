@@ -339,6 +339,10 @@ export const TRANSLATIONS = {
       firebaseSetupDesc:
         'Add NEXT_PUBLIC_FIREBASE_* keys in .env.local or Vercel environment settings to enable live Google Sign-In and Cloud Firestore storage.',
       errPopupClosed: 'Google sign-in window was closed before completing.',
+      errGoogleDisabled:
+        'Google Sign-In is not enabled yet in Firebase Authentication → Sign-in method.',
+      errUnauthorizedDomain:
+        'This domain is not yet in Firebase Authentication → Settings → Authorized domains.',
       errAuthFailed: 'Google authentication failed. Check Firebase Console authorized domains and try again.',
       planStarter: 'BASIC FREE',
       planPro: 'PRO TRADER',
@@ -705,6 +709,10 @@ export const TRANSLATIONS = {
       firebaseSetupDesc:
         'Canlı Google OAuth girişini ve Cloud Firestore veritabanını etkinleştirmek için NEXT_PUBLIC_FIREBASE_* anahtarlarını .env.local veya Vercel ortam ayarlarına ekleyin.',
       errPopupClosed: 'Google giriş penceresi işlem tamamlanmadan kapatıldı.',
+      errGoogleDisabled:
+        'Firebase Console → Authentication → Sign-in method bölümünde Google sağlayıcısı henüz etkinleştirilmemiş.',
+      errUnauthorizedDomain:
+        'Bu alan adı Firebase Authentication → Settings → Authorized domains listesine henüz eklenmemiş.',
       errAuthFailed: 'Google kimlik doğrulaması başarısız oldu. Firebase Console yetkili alan adlarını kontrol edip tekrar deneyin.',
       planStarter: 'BAŞLANGIÇ ÜCRETSİZ',
       planPro: 'PRO TRADER',

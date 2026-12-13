@@ -110,6 +110,10 @@ export default function AuthModal({
         code.includes('cancelled-popup-request')
       ) {
         setErrorMsg(t.authModal.errPopupClosed);
+      } else if (code.includes('operation-not-allowed')) {
+        setErrorMsg(t.authModal.errGoogleDisabled);
+      } else if (code.includes('unauthorized-domain')) {
+        setErrorMsg(t.authModal.errUnauthorizedDomain);
       } else if (code === 'FIREBASE_NOT_CONFIGURED') {
         setErrorMsg(t.authModal.firebaseSetupDesc);
       } else {
