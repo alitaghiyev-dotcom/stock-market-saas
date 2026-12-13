@@ -9,9 +9,18 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'PulseTrade — Real-Time Stock Market Tracking & Analytics Platform',
+  metadataBase: new URL('https://www.pulsetradeaiapp.com'),
+  title: 'PulseTrade — Global Markets, Technical Charts & Portfolio Terminal',
   description:
-    'Real-time global market data, multi-timeframe candlestick charts, portfolio P&L tracking, and AI-powered market intelligence.',
+    'Live quotes across 80+ global equities, BIST stocks, ETFs, futures, forex, crypto, and bonds with multi-timeframe charting and personal cloud portfolio tracking.',
+  openGraph: {
+    title: 'PulseTrade — Global Markets & Portfolio Terminal',
+    description:
+      'Live multi-asset quotes, candlestick charting, price alerts, and personal Google-synced portfolios.',
+    url: 'https://www.pulsetradeaiapp.com',
+    siteName: 'PulseTrade',
+    type: 'website',
+  },
 };
 
 const themeInitScript = `

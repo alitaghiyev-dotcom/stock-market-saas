@@ -10,6 +10,7 @@ import {
 } from '../data/marketCatalog';
 import { TickerTape, IndexQuote } from './TickerTape';
 import StockChart from './StockChart';
+import BrandLogo from './BrandLogo';
 import { GoogleLogoSvg, PlanTier } from './AuthModal';
 import { usePreferences } from '../context/PreferencesContext';
 import {
@@ -274,14 +275,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="flex items-center gap-2 select-none cursor-pointer"
+              className="flex items-center select-none cursor-pointer group"
             >
-              <div className="w-7 h-7 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center font-black text-sm tracking-tighter">
-                P
-              </div>
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm tracking-tight">
-                {t.common.brand}
-              </span>
+              <BrandLogo size="md" className="transition-transform group-hover:scale-[1.02]" />
             </button>
 
             <nav className="hidden lg:flex items-center gap-5 text-xs text-zinc-600 dark:text-zinc-400">
@@ -1419,11 +1415,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="mt-auto border-t border-zinc-200 dark:border-zinc-800/60 bg-white dark:bg-[#09090b] py-6">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500">
-            <div className="flex items-center gap-2">
-              <div className="w-5 h-5 rounded bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 flex items-center justify-center font-black text-[10px]">
-                P
-              </div>
-              <span className="text-zinc-900 dark:text-zinc-300 font-medium">{t.common.brand}</span>
+            <div className="flex items-center gap-2.5">
+              <BrandLogo size="sm" />
               <span>• {t.landing.copyright}</span>
             </div>
 

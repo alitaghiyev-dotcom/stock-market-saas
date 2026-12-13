@@ -17,6 +17,7 @@ import {
   Moon,
 } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
+import BrandLogo from './BrandLogo';
 
 export type WorkspaceTab = 'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing';
 
@@ -146,20 +147,14 @@ export default function Navbar({
                 setActiveTab('terminal');
               }
             }}
-            className="flex items-center gap-2 text-left group cursor-pointer"
+            className="flex items-center text-left group cursor-pointer"
             title={t.common.backToHome}
           >
-            <div className="w-7 h-7 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center font-bold text-xs tracking-tight transition-transform group-hover:scale-105">
-              PT
-            </div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
-                {t.common.brand}
-              </span>
-              <span className="hidden xl:inline text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-                {t.common.terminalSuffix}
-              </span>
-            </div>
+            <BrandLogo
+              size="md"
+              suffix={t.common.terminalSuffix}
+              className="transition-transform group-hover:scale-[1.02]"
+            />
           </button>
 
           {onGoHome && (

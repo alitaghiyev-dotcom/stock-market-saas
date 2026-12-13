@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
 import { isFirebaseConfigured } from '../lib/firebase';
+import { BrandMark } from './BrandLogo';
 
 export type PlanTier = 'starter' | 'pro' | 'enterprise';
 export type AuthFlowMode = 'signin' | 'signup';
@@ -142,18 +143,21 @@ export default function AuthModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-              {user.signedIn
-                ? t.authModal.accountSettings
-                : initialFlow === 'signup'
-                ? t.authModal.signupTitle
-                : t.authModal.loginTitle}
-            </h3>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-              {t.authModal.subtitle}
-            </p>
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <BrandMark className="w-7 h-7 shrink-0" />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                {user.signedIn
+                  ? t.authModal.accountSettings
+                  : initialFlow === 'signup'
+                  ? t.authModal.signupTitle
+                  : t.authModal.loginTitle}
+              </h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                {t.authModal.subtitle}
+              </p>
+            </div>
           </div>
           <button
             type="button"
