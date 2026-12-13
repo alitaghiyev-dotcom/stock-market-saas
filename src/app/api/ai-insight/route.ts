@@ -239,24 +239,35 @@ ${contextLines}
 
 User Question: ${question}`;
 
-      try {
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: {
-                temperature: 0.3,
-                maxOutputTokens: 700,
-                ...(isAnalysisMode ? { responseMimeType: 'application/json' } : {}),
-              },
-            }),
-          }
-        );
+      const geminiModels = [
+        'gemini-3-flash-preview',
+        'gemini-3.1-flash-lite-preview',
+        'gemini-flash-latest',
+      ];
 
-        if (geminiRes.ok) {
+      for (const modelName of geminiModels) {
+        try {
+          const geminiRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': geminiKey,
+              },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: {
+                  temperature: 0.3,
+                  maxOutputTokens: 700,
+                  ...(isAnalysisMode ? { responseMimeType: 'application/json' } : {}),
+                },
+              }),
+            }
+          );
+
+          if (!geminiRes.ok) continue;
+
           const geminiJson = await geminiRes.json();
           const rawText: string =
             geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
@@ -264,7 +275,7 @@ User Question: ${question}`;
           if (mode === 'chat' && rawText) {
             return NextResponse.json({
               reply: rawText,
-              provider: 'gemini-2.5-flash',
+              provider: `gemini:${modelName}`,
             });
           }
 
@@ -273,12 +284,12 @@ User Question: ${question}`;
             const parsed = JSON.parse(cleaned);
             return NextResponse.json({
               insight: parsed,
-              provider: 'gemini-2.5-flash',
+              provider: `gemini:${modelName}`,
             });
           }
+        } catch (err) {
+          console.error(`Gemini API error (${modelName}), trying next model:`, err);
         }
-      } catch (err) {
-        console.error('Gemini API error, falling back to quantitative engine:', err);
       }
     }
 
