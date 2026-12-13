@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import { StockData } from '../data/stocks';
 import { Briefcase, Plus, Trash2, ArrowUpRight, RotateCcw } from 'lucide-react';
+import AssetIcon from './AssetIcon';
 import { usePreferences } from '../context/PreferencesContext';
 
 export interface Position {
@@ -267,6 +268,11 @@ export default function PortfolioTracker({
                       onClick={() => onSelectStock(item.symbol)}
                       className="flex items-center gap-2 text-left cursor-pointer"
                     >
+                      <AssetIcon
+                        symbol={item.symbol}
+                        category={stocks[item.symbol]?.category}
+                        size="sm"
+                      />
                       <span className="font-mono text-sm font-semibold text-zinc-900 dark:text-white">
                         {item.symbol}
                       </span>
@@ -336,6 +342,11 @@ export default function PortfolioTracker({
                           onClick={() => onSelectStock(item.symbol)}
                           className="flex items-center gap-2 hover:underline text-left cursor-pointer"
                         >
+                          <AssetIcon
+                            symbol={item.symbol}
+                            category={stocks[item.symbol]?.category}
+                            size="sm"
+                          />
                           <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
                             {item.symbol}
                           </span>

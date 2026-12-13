@@ -21,12 +21,14 @@ export interface CloudUserWorkspace {
 }
 
 export const DEFAULT_STARTER_WATCHLIST: string[] = [
+  'BTC',
+  'ETH',
+  'SOL',
   'NVDA',
   'AAPL',
   'XAUUSD',
   'EURUSD',
   'USDTRY',
-  'BTC',
   'SPY',
 ];
 
@@ -90,7 +92,7 @@ export async function loadOrCreateUserWorkspace(
               ? data.watchlist
               : DEFAULT_STARTER_WATCHLIST,
           alerts: Array.isArray(data.alerts) ? data.alerts : [],
-          selectedSymbol: data.selectedSymbol || 'NVDA',
+          selectedSymbol: data.selectedSymbol || 'BTC',
           createdAt: data.createdAt || now,
           updatedAt: data.updatedAt || now,
           lastLoginAt: now,
@@ -119,7 +121,7 @@ export async function loadOrCreateUserWorkspace(
         positions: [],
         watchlist: DEFAULT_STARTER_WATCHLIST,
         alerts: [],
-        selectedSymbol: 'NVDA',
+        selectedSymbol: 'BTC',
         createdAt: now,
         updatedAt: now,
         lastLoginAt: now,
@@ -155,7 +157,7 @@ export async function loadOrCreateUserWorkspace(
     positions: [],
     watchlist: DEFAULT_STARTER_WATCHLIST,
     alerts: [],
-    selectedSymbol: 'NVDA',
+    selectedSymbol: 'BTC',
     createdAt: now,
     updatedAt: now,
     lastLoginAt: now,

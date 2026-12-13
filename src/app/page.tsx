@@ -17,6 +17,7 @@ import SymbolSearchModal from '../components/SymbolSearchModal';
 import { LandingPage } from '../components/LandingPage';
 import NewsSentimentFeed from '../components/NewsSentimentFeed';
 import PricingSection from '../components/PricingSection';
+import AssetIcon from '../components/AssetIcon';
 import { usePreferences } from '../context/PreferencesContext';
 import {
   signInWithGooglePopup,
@@ -58,7 +59,7 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('terminal');
   const [stocks, setStocks] = useState<Record<string, StockData>>(INITIAL_STOCKS);
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
-  const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
+  const [selectedSymbol, setSelectedSymbol] = useState<string>('BTC');
   const [timeframe, setTimeframe] = useState<'15M' | '1D' | '1W' | '1M' | '1Y'>('1D');
   const [starredSymbols, setStarredSymbols] = useState<string[]>(DEFAULT_STARTER_WATCHLIST);
   const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
@@ -150,7 +151,7 @@ export default function Home() {
         setStarredSymbols(workspace.watchlist);
         setAlerts(workspace.alerts);
 
-        const targetSym = pendingSymbolRef.current || workspace.selectedSymbol || 'NVDA';
+        const targetSym = pendingSymbolRef.current || workspace.selectedSymbol || 'BTC';
         setSelectedSymbol(targetSym);
         pendingSymbolRef.current = undefined;
 
@@ -483,7 +484,7 @@ export default function Home() {
     }
   };
 
-  const currentStock = stocks[selectedSymbol] || stocks['NVDA'];
+  const currentStock = stocks[selectedSymbol] || stocks['BTC'] || stocks['NVDA'];
 
   const handleToggleStar = (sym: string) => {
     setStarredSymbols((prev) =>
@@ -709,6 +710,7 @@ export default function Home() {
                           : 'bg-white dark:bg-zinc-900/60 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
+                      <AssetIcon symbol={s.symbol} category={s.category} size="xs" />
                       <span className="font-mono">{s.symbol}</span>
                       <span
                         className={`font-mono text-[11px] ${
@@ -742,9 +744,11 @@ export default function Home() {
             {/* Stock Header */}
             <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors shadow-xs dark:shadow-none">
               <div className="flex items-center gap-2.5 sm:gap-3.5">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs font-bold font-mono text-zinc-900 dark:text-white">
-                  {currentStock.symbol.slice(0, 3)}
-                </div>
+                <AssetIcon
+                  symbol={currentStock.symbol}
+                  category={currentStock.category}
+                  size="lg"
+                />
                 <div>
                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                     <h1 className="text-base sm:text-xl font-semibold text-zinc-900 dark:text-white tracking-tight">

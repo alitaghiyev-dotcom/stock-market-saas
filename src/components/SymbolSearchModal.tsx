@@ -10,6 +10,7 @@ import {
 } from '../data/marketCatalog';
 import { usePreferences } from '../context/PreferencesContext';
 import { translateCategoryLabel, translateTypeBadge } from '../lib/i18n';
+import AssetIcon from './AssetIcon';
 
 interface RemoteSearchItem {
   symbol: string;
@@ -32,23 +33,6 @@ interface SymbolSearchModalProps {
   initialCategory?: 'all' | AssetCategory;
   initialQuery?: string;
 }
-
-const BADGE_AVATAR_STYLES: Record<AssetCategory, string> = {
-  stocks:
-    'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950',
-  funds:
-    'bg-sky-600/15 text-sky-700 dark:text-sky-300 border border-sky-500/30',
-  futures:
-    'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30',
-  forex:
-    'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30',
-  crypto:
-    'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30',
-  indices:
-    'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30',
-  bonds:
-    'bg-teal-500/15 text-teal-700 dark:text-teal-300 border border-teal-500/30',
-};
 
 const TYPE_PILL_STYLES: Record<AssetCategory, string> = {
   stocks:
@@ -272,13 +256,7 @@ export default function SymbolSearchModal({
                 >
                   {/* Left: Icon + Symbol + Full Name + Type Badge */}
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-mono font-bold shrink-0 ${
-                        BADGE_AVATAR_STYLES[item.category]
-                      }`}
-                    >
-                      {item.symbol.replace('.IS', '').replace('1!', '').slice(0, 3)}
-                    </div>
+                    <AssetIcon symbol={item.symbol} category={item.category} size="md" />
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">

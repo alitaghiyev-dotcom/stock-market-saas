@@ -11,6 +11,7 @@ import {
 import { TickerTape, IndexQuote } from './TickerTape';
 import StockChart from './StockChart';
 import BrandLogo from './BrandLogo';
+import AssetIcon from './AssetIcon';
 import { GoogleLogoSvg, PlanTier } from './AuthModal';
 import { usePreferences } from '../context/PreferencesContext';
 import {
@@ -51,10 +52,13 @@ interface LandingPageProps {
   onSignOut: () => void;
 }
 
-const PREVIEW_SYMBOLS = ['NVDA', 'BTC', 'XAUUSD', 'EURUSD', 'SPY', 'THYAO.IS'];
-const CHART_SHOWCASE_SYMBOLS = ['NVDA', 'XAUUSD', 'BTC', 'EURUSD', 'USDTRY', 'SPY', 'THYAO.IS'];
-const RESEARCH_SHOWCASE_SYMBOLS = ['NVDA', 'XAUUSD', 'BTC', 'USDTRY', 'THYAO.IS'];
+const PREVIEW_SYMBOLS = ['BTC', 'ETH', 'NVDA', 'XAUUSD', 'EURUSD', 'SPY', 'THYAO.IS'];
+const CHART_SHOWCASE_SYMBOLS = ['BTC', 'ETH', 'NVDA', 'XAUUSD', 'EURUSD', 'USDTRY', 'SPY', 'THYAO.IS'];
+const RESEARCH_SHOWCASE_SYMBOLS = ['BTC', 'NVDA', 'XAUUSD', 'USDTRY', 'THYAO.IS'];
 const ALL_SCREENER_SYMBOLS = [
+  'BTC',
+  'ETH',
+  'SOL',
   'NVDA',
   'AAPL',
   'MSFT',
@@ -66,8 +70,6 @@ const ALL_SCREENER_SYMBOLS = [
   'WTI',
   'EURUSD',
   'USDTRY',
-  'BTC',
-  'ETH',
   'SPX',
 ];
 
@@ -87,15 +89,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const { lang, setLang, theme, toggleTheme, t } = usePreferences();
 
   // Hero mini-terminal symbol
-  const [previewSymbol, setPreviewSymbol] = useState<string>('NVDA');
+  const [previewSymbol, setPreviewSymbol] = useState<string>('BTC');
   // Section 1 (#markets) screener filter
   const [screenerCategory, setScreenerCategory] = useState<'all' | AssetCategory>('all');
   // Section 2 (#charting) interactive charting showcase
-  const [showcaseSymbol, setShowcaseSymbol] = useState<string>('NVDA');
+  const [showcaseSymbol, setShowcaseSymbol] = useState<string>('BTC');
   const [showcaseTf, setShowcaseTf] = useState<'15M' | '1D' | '1W' | '1M' | '1Y'>('1D');
   const [showcaseLiveStock, setShowcaseLiveStock] = useState<StockData | null>(null);
   // Section 3 (#ai-signals) research brief + live news wire
-  const [researchSymbol, setResearchSymbol] = useState<string>('NVDA');
+  const [researchSymbol, setResearchSymbol] = useState<string>('BTC');
   const [wireNews, setWireNews] = useState<NewsItem[]>(MARKET_NEWS);
 
   const scrollToSection = (id: string) => {
@@ -151,7 +153,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     };
   }, []);
 
-  const previewStock = stocks[previewSymbol] || stocks['NVDA'];
+  const previewStock = stocks[previewSymbol] || stocks['BTC'] || stocks['NVDA'];
   const previewDec = getPriceDecimals(previewStock);
   const previewSeries = useMemo(() => previewStock?.history['1D'] || [], [previewStock]);
   const previewInsight = useMemo(
@@ -162,9 +164,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const chartShowcaseStock =
     showcaseLiveStock && showcaseLiveStock.symbol === showcaseSymbol
       ? showcaseLiveStock
-      : stocks[showcaseSymbol] || stocks['NVDA'];
+      : stocks[showcaseSymbol] || stocks['BTC'] || stocks['NVDA'];
 
-  const researchStock = stocks[researchSymbol] || stocks['NVDA'];
+  const researchStock = stocks[researchSymbol] || stocks['BTC'] || stocks['NVDA'];
   const researchInsight = useMemo(
     () => (researchStock ? getLocalizedBaselineInsight(researchStock, lang) : null),
     [researchStock, lang]
@@ -528,6 +530,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/40'
                         }`}
                       >
+                        <AssetIcon symbol={sym} category={s?.category} size="xs" />
                         <span>{sym}</span>
                         {s && (
                           <span
@@ -558,7 +561,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   {/* Header with Bid / Ask Spread */}
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <AssetIcon
+                          symbol={previewStock.symbol}
+                          category={previewStock.category}
+                          size="md"
+                        />
                         <span className="font-semibold text-base text-zinc-950 dark:text-white">
                           {previewStock.name}
                         </span>
@@ -811,16 +819,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className="hover:bg-zinc-50 dark:hover:bg-zinc-800/30 transition"
                   >
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-zinc-950 dark:text-white">{s.symbol}</span>
-                        {s.typeBadge && (
-                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                            {translateTypeBadge(s.typeBadge, lang)}
+                      <div className="flex items-center gap-2.5">
+                        <AssetIcon symbol={s.symbol} category={s.category} size="sm" />
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <span className="font-semibold text-zinc-950 dark:text-white">{s.symbol}</span>
+                          {s.typeBadge && (
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                              {translateTypeBadge(s.typeBadge, lang)}
+                            </span>
+                          )}
+                          <span className="font-sans text-zinc-500 dark:text-zinc-400 text-[11px] truncate max-w-[180px]">
+                            {s.name}
                           </span>
-                        )}
-                        <span className="font-sans text-zinc-500 dark:text-zinc-400 text-[11px] truncate max-w-[180px]">
-                          {s.name}
-                        </span>
+                        </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
@@ -890,29 +901,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 key={s.symbol}
                 className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3.5 flex items-center justify-between gap-3"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="font-mono font-semibold text-sm text-zinc-950 dark:text-white">
-                      {s.symbol}
-                    </span>
-                    {s.typeBadge && (
-                      <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                        {translateTypeBadge(s.typeBadge, lang)}
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <AssetIcon symbol={s.symbol} category={s.category} size="sm" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-semibold text-sm text-zinc-950 dark:text-white">
+                        {s.symbol}
                       </span>
-                    )}
-                    <span
-                      className={`font-mono text-[11px] font-medium ${
-                        up
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {up ? `+${s.changePercent.toFixed(2)}%` : `${s.changePercent.toFixed(2)}%`}
+                      {s.typeBadge && (
+                        <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                          {translateTypeBadge(s.typeBadge, lang)}
+                        </span>
+                      )}
+                      <span
+                        className={`font-mono text-[11px] font-medium ${
+                          up
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {up ? `+${s.changePercent.toFixed(2)}%` : `${s.changePercent.toFixed(2)}%`}
+                      </span>
+                    </div>
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate block">
+                      {s.name}
                     </span>
                   </div>
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400 truncate block">
-                    {s.name}
-                  </span>
                 </div>
                 <div className="text-right flex-shrink-0">
                   <span className="font-mono font-semibold text-sm text-zinc-950 dark:text-white block">
@@ -1080,12 +1094,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             {researchStock && researchInsight && (
               <div className="space-y-4 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-sm text-zinc-950 dark:text-white">
-                      {researchStock.name} ({researchStock.symbol})
-                    </div>
-                    <div className="font-mono text-zinc-500 dark:text-zinc-400 text-[11px]">
-                      {formatAssetPrice(researchStock.price, researchStock)}
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <AssetIcon
+                      symbol={researchStock.symbol}
+                      category={researchStock.category}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-zinc-950 dark:text-white truncate">
+                        {researchStock.name} ({researchStock.symbol})
+                      </div>
+                      <div className="font-mono text-zinc-500 dark:text-zinc-400 text-[11px]">
+                        {formatAssetPrice(researchStock.price, researchStock)}
+                      </div>
                     </div>
                   </div>
                   <span

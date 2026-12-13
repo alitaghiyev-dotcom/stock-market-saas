@@ -7,6 +7,7 @@ import {
   formatAssetPrice,
 } from '../data/marketCatalog';
 import { Star, Search } from 'lucide-react';
+import AssetIcon from './AssetIcon';
 import { usePreferences } from '../context/PreferencesContext';
 import {
   translateCategoryLabel,
@@ -185,6 +186,8 @@ export default function Watchlist({
                       className={isStarred ? 'fill-amber-400 text-amber-400' : ''}
                     />
                   </button>
+
+                  <AssetIcon symbol={stock.symbol} category={stock.category} size="sm" />
 
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
