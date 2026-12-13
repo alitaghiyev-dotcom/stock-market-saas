@@ -2,8 +2,14 @@
 
 import React, { useState } from 'react';
 import { StockData } from '../data/stocks';
+import {
+  ASSET_CATEGORIES,
+  formatAssetPrice,
+  getPriceDecimals,
+} from '../data/marketCatalog';
 import { X, Bell, Trash2, CheckCircle2 } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
+import { translateCategoryLabel } from '../lib/i18n';
 
 export interface PriceAlert {
   id: string;
@@ -33,16 +39,17 @@ export default function AlertModal({
   onAddAlert,
   onDeleteAlert,
 }: AlertModalProps) {
-  const { t } = usePreferences();
+  const { lang, t } = usePreferences();
 
   const stockList = Object.values(stocks);
   const startSym = stocks[initialSymbol] ? initialSymbol : stockList[0]?.symbol || 'NVDA';
 
   const [symbol, setSymbol] = useState(startSym);
   const [condition, setCondition] = useState<'above' | 'below'>('above');
-  const [targetPriceStr, setTargetPriceStr] = useState(() =>
-    ((stocks[startSym]?.price ?? 100) * 1.03).toFixed(2)
-  );
+  const [targetPriceStr, setTargetPriceStr] = useState(() => {
+    const s = stocks[startSym];
+    return ((s?.price ?? 100) * 1.03).toFixed(getPriceDecimals(s));
+  });
 
   if (!isOpen) return null;
 
@@ -54,8 +61,9 @@ export default function AlertModal({
     setSymbol(nextSym);
     const s = stocks[nextSym];
     if (s) {
+      const dec = getPriceDecimals(s);
       setTargetPriceStr(
-        (condition === 'above' ? s.price * 1.03 : s.price * 0.97).toFixed(2)
+        (condition === 'above' ? s.price * 1.03 : s.price * 0.97).toFixed(dec)
       );
     }
   };
@@ -112,11 +120,19 @@ export default function AlertModal({
               onChange={(e) => handleSymbolChange(e.target.value)}
               className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
             >
-              {stockList.map((s) => (
-                <option key={s.symbol} value={s.symbol}>
-                  {s.symbol} — ${s.price.toFixed(2)}
-                </option>
-              ))}
+              {ASSET_CATEGORIES.map((cat) => {
+                const groupItems = stockList.filter((s) => (s.category || 'stocks') === cat);
+                if (groupItems.length === 0) return null;
+                return (
+                  <optgroup key={cat} label={translateCategoryLabel(cat, lang)}>
+                    {groupItems.map((s) => (
+                      <option key={s.symbol} value={s.symbol}>
+                        {s.symbol} — {formatAssetPrice(s.price, s)}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </div>
 
@@ -158,14 +174,14 @@ export default function AlertModal({
                 </label>
                 {selectedStock && (
                   <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500">
-                    {t.alertModal.liveLabel} ${selectedStock.price.toFixed(2)}
+                    {t.alertModal.liveLabel} {formatAssetPrice(selectedStock.price, selectedStock)}
                   </span>
                 )}
               </div>
               <input
                 type="number"
                 step="any"
-                min="0.01"
+                min="0.0001"
                 value={targetPriceStr}
                 onChange={(e) => setTargetPriceStr(e.target.value)}
                 required
@@ -214,7 +230,7 @@ export default function AlertModal({
                       {al.condition === 'above' ? t.alertModal.above : t.alertModal.below}
                     </span>
                     <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
-                      ${al.targetPrice.toFixed(2)}
+                      {formatAssetPrice(al.targetPrice, stocks[al.symbol])}
                     </span>
                     {al.triggered && (
                       <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">

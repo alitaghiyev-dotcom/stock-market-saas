@@ -1,4 +1,5 @@
-import { StockData } from '../data/stocks';
+import { StockData, AssetCategory } from '../data/stocks';
+import { formatAssetPrice } from '../data/marketCatalog';
 
 export type Language = 'en' | 'tr';
 export type ThemeMode = 'dark' | 'light';
@@ -135,7 +136,7 @@ export const TRANSLATIONS = {
       tabAi: 'AI Signals',
       tabNews: 'Market News',
       tabPricing: 'Plans',
-      searchPlaceholder: 'Search any ticker...',
+      searchPlaceholder: 'Search ticker, FX, crypto...',
       globalSearchTitle: 'GLOBAL MARKET SEARCH',
       searching: 'Searching...',
       foundSuffix: 'found',
@@ -145,8 +146,28 @@ export const TRANSLATIONS = {
       signIn: 'Log in',
       logOut: 'Log out',
     },
+    categories: {
+      all: 'All',
+      stocks: 'Stocks',
+      funds: 'Funds',
+      futures: 'Futures',
+      forex: 'Forex',
+      crypto: 'Crypto',
+      indices: 'Indices',
+      bonds: 'Bonds',
+    },
+    searchModal: {
+      title: 'Symbol Search',
+      placeholder: 'Search symbol, stock, ETF, futures, forex, or crypto...',
+      globalResults: 'Global Live Search',
+      empty: 'No instruments found in this category.',
+      escHint: 'ESC to close',
+      assetsCount: 'instruments',
+      changeSymbol: 'Search Symbols',
+    },
     watchlist: {
-      title: 'Assets',
+      title: 'Markets',
+      filterPlaceholder: 'Filter symbol...',
       empty: 'No assets match current criteria.',
     },
     chart: {
@@ -484,7 +505,7 @@ export const TRANSLATIONS = {
       tabAi: 'AI Analiz',
       tabNews: 'Haberler',
       tabPricing: 'Planlar',
-      searchPlaceholder: 'Sembol ara (AMD, THYAO)...',
+      searchPlaceholder: 'Sembol, döviz, kripto ara...',
       globalSearchTitle: 'KÜRESEL PİYASA ARAMA',
       searching: 'Aranıyor...',
       foundSuffix: 'sonuç',
@@ -494,8 +515,28 @@ export const TRANSLATIONS = {
       signIn: 'Giriş Yap',
       logOut: 'Çıkış Yap',
     },
+    categories: {
+      all: 'Tümü',
+      stocks: 'Hisseler',
+      funds: 'Fonlar',
+      futures: 'Vadeli & Emtia',
+      forex: 'Forex & Döviz',
+      crypto: 'Kripto',
+      indices: 'Endeksler',
+      bonds: 'Tahvil & Faiz',
+    },
+    searchModal: {
+      title: 'Sembol ve Piyasa Arama',
+      placeholder: 'Sembol, hisse, fon, vadeli, döviz veya kripto ara...',
+      globalResults: 'Küresel Canlı Arama',
+      empty: 'Bu kategoride eşleşen enstrüman bulunamadı.',
+      escHint: 'Kapatmak için ESC',
+      assetsCount: 'enstrüman',
+      changeSymbol: 'Sembol Ara',
+    },
     watchlist: {
-      title: 'Varlıklar',
+      title: 'Piyasalar',
+      filterPlaceholder: 'Sembol filtrele...',
       empty: 'Filtreye uygun varlık bulunamadı.',
     },
     chart: {
@@ -714,6 +755,30 @@ export function translateSentiment(
   return 'Nötr';
 }
 
+const TYPE_BADGE_TR: Record<string, string> = {
+  STOCK: 'HİSSE',
+  'FUND ETF': 'FON ETF',
+  FUTURES: 'VADELİ',
+  'COMMODITY CFD': 'EMTİA',
+  FOREX: 'FOREX',
+  'SPOT CRYPTO': 'SPOT KRİPTO',
+  INDEX: 'ENDEKS',
+  BOND: 'TAHVİL',
+};
+
+export function translateTypeBadge(badge: string | undefined, lang: Language): string {
+  if (!badge) return lang === 'tr' ? 'VARLIK' : 'ASSET';
+  if (lang === 'en') return badge;
+  return TYPE_BADGE_TR[badge.toUpperCase()] ?? badge;
+}
+
+export function translateCategoryLabel(
+  category: 'all' | AssetCategory,
+  lang: Language
+): string {
+  return TRANSLATIONS[lang].categories[category] ?? category;
+}
+
 const SECTOR_TR: Record<string, string> = {
   'Semiconductors & AI': 'Yarı İletkenler ve Yapay Zeka',
   'Consumer Tech & Hardware': 'Tüketici Teknolojisi ve Donanım',
@@ -723,10 +788,54 @@ const SECTOR_TR: Record<string, string> = {
   'E-Commerce & AWS Cloud': 'E-Ticaret ve Bulut',
   'Digital Assets / Store of Value': 'Dijital Varlıklar / Değer Saklama',
   'Smart Contract Infrastructure': 'Akıllı Sözleşme Altyapısı',
+  'Media & Streaming': 'Medya ve Dijital Yayın',
+  'Financials & FinTech': 'Finans ve FinTek',
+  'Mobility & Logistics': 'Ulaşım ve Lojistik',
+  'Financials & Banking': 'Bankacılık ve Finans',
+  'Consumer Retail': 'Perakende Tüketim',
+  'Healthcare & Biotech': 'Sağlık ve Biyoteknoloji',
+  'Energy & Oil': 'Enerji ve Petrol',
+  'BIST Aviation & Transport': 'BIST Havacılık ve Ulaşım',
+  'BIST Defense & Tech': 'BIST Savunma ve Teknoloji',
+  'BIST Banking': 'BIST Bankacılık',
+  'BIST Conglomerate': 'BIST Holding',
+  'Broad Market ETF': 'Geniş Piyasa ETF',
+  'Nasdaq-100 Tech ETF': 'Nasdaq-100 Teknoloji ETF',
+  'Blue-Chip ETF': 'Büyük Ölçekli Şirketler ETF',
+  'Small-Cap ETF': 'Küçük Ölçekli Şirketler ETF',
+  'Total Market ETF': 'Toplam Piyasa ETF',
+  'Semiconductor ETF': 'Yarı İletkenler ETF',
+  'Precious Metals ETF': 'Değerli Metaller ETF',
+  'Fixed Income ETF': 'Sabit Getiri / Tahvil ETF',
+  'Crypto Spot ETF': 'Kripto Spot ETF',
+  'Dividend Equity ETF': 'Temettü Hisseleri ETF',
+  'Precious Metals': 'Değerli Metaller',
+  'Industrial Metals': 'Endüstriyel Metaller',
+  'Equity Index Futures': 'Endeks Vadeli İşlemleri',
+  'G10 Forex Pairs': 'Majör Döviz Pariteleri',
+  'EM Forex Pairs': 'Gelişen Piyasa Döviz Pariteleri',
+  'Cross Forex Pairs': 'Çapraz Döviz Pariteleri',
+  'Layer-1 Blockchain': 'Katman-1 Blokzincir',
+  'Exchange Ecosystem': 'Borsa Ekosistemi',
+  'Cross-Border Settlement': 'Sınır Ötesi Ödeme Ağı',
+  'Digital Assets / Payments': 'Dijital Varlıklar / Ödeme',
+  'Oracle & DeFi Infrastructure': 'Oracle ve DeFi Altyapısı',
+  'Interoperability Protocol': 'Zincirler Arası Protokol',
+  'US Benchmark Index': 'ABD Gösterge Endeksi',
+  'US Tech Benchmark': 'ABD Teknoloji Endeksi',
+  'US Blue-Chip Index': 'ABD Sanayi Endeksi',
+  'Market Volatility': 'Piyasa Volatilitesi',
+  'Currency Benchmark': 'Döviz Endeksi',
+  'Borsa Istanbul Index': 'Borsa İstanbul Endeksi',
+  'Sovereign Bond Yields': 'Devlet Tahvili Faizleri',
+  'Short-Term T-Bills': 'Kısa Vadeli Hazine Bonosu',
   Technology: 'Teknoloji',
   EQUITY: 'Hisse Senedi',
   ETF: 'Borsa Yatırım Fonu',
   CRYPTOCURRENCY: 'Kripto Para',
+  CURRENCY: 'Döviz / Forex',
+  FUTURE: 'Vadeli İşlem',
+  INDEX: 'Endeks',
   'Global Markets': 'Küresel Piyasalar',
   'Live Equity': 'Canlı Hisse',
   'Digital Asset': 'Dijital Varlık',
@@ -739,7 +848,10 @@ export function translateSector(sector: string, lang: Language): string {
 
 const INDEX_TR: Record<string, string> = {
   '10Y YIELD': 'ABD 10Y Tahvil',
+  'US 10Y': 'ABD 10Y Tahvil',
   'VIX VOLATILITY': 'VIX Volatilite',
+  'GOLD (XAU)': 'ALTIN (ONS)',
+  'DOW JONES': 'DOW JONES',
 };
 
 export function translateIndexName(symbol: string, lang: Language): string {
@@ -957,21 +1069,22 @@ export function getLocalizedBaselineInsight(
       ? (((stock.week52High - stock.price) / stock.week52High) * 100).toFixed(1)
       : '0.0';
   const momentumLabel = stock.changePercent >= 0 ? 'pozitif' : 'zayıf';
+  const fp = (val: number) => formatAssetPrice(val, stock);
 
   return {
     sentiment: stock.aiInsight.sentiment,
     sentimentScore: stock.aiInsight.sentimentScore,
-    summary: `${stock.name} (${stock.symbol}) şu anda $${stock.price.toFixed(2)} seviyesinden (${
+    summary: `${stock.name} (${stock.symbol}) şu anda ${fp(stock.price)} seviyesinden (${
       stock.changePercent >= 0 ? '+' : ''
-    }${stock.changePercent.toFixed(2)}% seans değişimi) işlem görüyor ve 52 haftalık zirvesinin ($${stock.week52High.toFixed(
-      2
+    }${stock.changePercent.toFixed(2)}% seans değişimi) işlem görüyor ve 52 haftalık zirvesinin (${fp(
+      stock.week52High
     )}) %${distFromHigh} altında konumlanıyor.`,
     catalysts: [
-      `Canlı borsa verisine göre seans momentumu ${momentumLabel} yönde (${stock.exchange || 'Piyasa'}).`,
-      `52 haftalık $${stock.week52Low.toFixed(2)} – $${stock.week52High.toFixed(2)} bandı içinde fiyatlama.`,
+      `Canlı piyasa verisine göre seans momentumu ${momentumLabel} yönde (${stock.exchange || 'Piyasa'}).`,
+      `52 haftalık ${fp(stock.week52Low)} – ${fp(stock.week52High)} bandı içinde fiyatlama.`,
     ],
     risks: [
-      `Gün içi $${stock.low.toFixed(2)} – $${stock.high.toFixed(2)} aralığındaki oynaklık riski.`,
+      `Gün içi ${fp(stock.low)} – ${fp(stock.high)} aralığındaki oynaklık riski.`,
       'Makroekonomik faiz hassasiyeti ve sektör rotasyonu riski.',
     ],
     technicalLevels: stock.aiInsight.technicalLevels,

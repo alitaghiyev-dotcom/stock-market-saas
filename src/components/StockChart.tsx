@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useRef } from 'react';
 import { StockData } from '../data/stocks';
+import { formatAssetPrice, getPriceDecimals } from '../data/marketCatalog';
 import { BarChart2, TrendingUp } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
 
@@ -83,6 +84,7 @@ export default function StockChart({
 
   const shownChange = timeframe === '1D' && hoveredIdx === null ? stock.change : periodChange;
   const shownPct = timeframe === '1D' && hoveredIdx === null ? stock.changePercent : periodChangePct;
+  const dec = getPriceDecimals(stock, displayPrice);
 
   // SVG coordinate helpers (viewBox 800 x 300)
   const W = 800;
@@ -179,7 +181,7 @@ export default function StockChart({
         <div>
           <div className="flex items-baseline gap-2.5 flex-wrap">
             <span className="text-2xl sm:text-3xl font-mono font-semibold text-zinc-900 dark:text-white tracking-tight tabular-nums">
-              ${displayPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {formatAssetPrice(displayPrice, stock)}
             </span>
             <span
               className={`text-xs sm:text-sm font-mono font-medium tabular-nums ${
@@ -189,7 +191,7 @@ export default function StockChart({
               }`}
             >
               {shownChange >= 0 ? '+' : ''}
-              {shownChange.toFixed(2)} ({shownPct >= 0 ? '+' : ''}
+              {shownChange.toFixed(dec)} ({shownPct >= 0 ? '+' : ''}
               {shownPct.toFixed(2)}%)
             </span>
             {activePoint && (
@@ -444,10 +446,10 @@ export default function StockChart({
         </div>
 
         {/* Crisp HTML Y-Axis Labels */}
-        <div className="w-14 sm:w-16 flex flex-col justify-between py-3 pl-2 text-right font-mono text-[10px] text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0">
+        <div className="w-16 sm:w-20 flex flex-col justify-between py-3 pl-2 text-right font-mono text-[10px] text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0">
           {priceTicks.map((tick, idx) => (
             <span key={idx}>
-              ${tick >= 1000 ? tick.toFixed(0) : tick.toFixed(2)}
+              {formatAssetPrice(tick, stock)}
             </span>
           ))}
         </div>
@@ -460,7 +462,7 @@ export default function StockChart({
             {t.chart.open}
           </span>
           <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
-            ${stock.open.toFixed(2)}
+            {formatAssetPrice(stock.open, stock)}
           </span>
         </div>
         <div>
@@ -468,7 +470,7 @@ export default function StockChart({
             {t.chart.high}
           </span>
           <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
-            ${stock.high.toFixed(2)}
+            {formatAssetPrice(stock.high, stock)}
           </span>
         </div>
         <div>
@@ -476,7 +478,7 @@ export default function StockChart({
             {t.chart.low}
           </span>
           <span className="font-mono font-medium text-rose-600 dark:text-rose-400 tabular-nums">
-            ${stock.low.toFixed(2)}
+            {formatAssetPrice(stock.low, stock)}
           </span>
         </div>
         <div>

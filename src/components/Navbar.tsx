@@ -32,6 +32,7 @@ interface NavbarProps {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   onSelectGlobalSymbol?: (symbol: string) => void;
+  onOpenSymbolSearch?: () => void;
   openPortfolioModal: () => void;
   openAuthModal: () => void;
   onGoHome?: () => void;
@@ -47,6 +48,7 @@ export default function Navbar({
   searchQuery,
   setSearchQuery,
   onSelectGlobalSymbol,
+  onOpenSymbolSearch,
   openPortfolioModal,
   openAuthModal,
   onGoHome,
@@ -195,8 +197,23 @@ export default function Navbar({
 
         {/* Right Controls: Search, Theme, Language, Trade, User */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* Global Stock Search */}
-          <div ref={searchContainerRef} className="relative w-32 sm:w-48 md:w-56">
+          {/* Global Multi-Asset Search Trigger or Inline Dropdown */}
+          {onOpenSymbolSearch ? (
+            <button
+              type="button"
+              onClick={onOpenSymbolSearch}
+              className="h-8 px-2.5 sm:px-3 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 transition-colors cursor-pointer sm:w-52 md:w-60 justify-between"
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline truncate">{t.navbar.searchPlaceholder}</span>
+              </span>
+              <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded text-zinc-500 dark:text-zinc-400">
+                ⌘K
+              </kbd>
+            </button>
+          ) : (
+            <div ref={searchContainerRef} className="relative w-32 sm:w-48 md:w-56">
             <Search className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -260,6 +277,7 @@ export default function Navbar({
               </div>
             )}
           </div>
+          )}
 
           {/* Language Switcher EN | TR */}
           <div className="flex items-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 p-0.5 text-[11px] font-medium">

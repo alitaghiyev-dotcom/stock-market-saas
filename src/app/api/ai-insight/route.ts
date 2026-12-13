@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { StockData } from '@/data/stocks';
+import { formatAssetPrice, getPriceDecimals } from '@/data/marketCatalog';
 import { Language, translateSentiment } from '@/lib/i18n';
 
 interface InsightRequestBody {
@@ -12,7 +13,9 @@ interface InsightRequestBody {
 
 function buildQuantitativeAnalysis(stock: StockData, lang: Language) {
   const { price, open, high, low, week52High, week52Low, changePercent, symbol, name } = stock;
-  const range52 = Math.max(week52High - week52Low, 0.01);
+  const dec = getPriceDecimals(stock, price);
+  const f = (v: number) => formatAssetPrice(v, stock);
+  const range52 = Math.max(week52High - week52Low, Math.pow(10, -dec));
   const posIn52W = Math.round(((price - week52Low) / range52) * 100);
   const latestPoints = stock.history['1D'] || [];
   const lastMa20 = latestPoints[latestPoints.length - 1]?.ma20 ?? price;
@@ -23,32 +26,32 @@ function buildQuantitativeAnalysis(stock: StockData, lang: Language) {
   const sentiment: 'Bullish' | 'Bearish' | 'Neutral' =
     score >= 64 ? 'Bullish' : score <= 42 ? 'Bearish' : 'Neutral';
 
-  const support = Number(Math.min(low, price * 0.965).toFixed(2));
-  const resistance = Number(Math.max(high, price * 1.035).toFixed(2));
+  const support = Number(Math.min(low, price * 0.965).toFixed(dec));
+  const resistance = Number(Math.max(high, price * 1.035).toFixed(dec));
   const targetPrice = Number(
-    (price * (sentiment === 'Bullish' ? 1.14 : sentiment === 'Neutral' ? 1.06 : 0.95)).toFixed(2)
+    (price * (sentiment === 'Bullish' ? 1.14 : sentiment === 'Neutral' ? 1.06 : 0.95)).toFixed(dec)
   );
 
   if (lang === 'tr') {
     return {
       sentiment,
       sentimentScore: score,
-      summary: `${name} (${symbol}) şu anda $${price.toFixed(2)} fiyatından (açılışa göre ${
+      summary: `${name} (${symbol}) şu anda ${f(price)} fiyatından (açılışa göre ${
         changePercent >= 0 ? '+' : ''
-      }${changePercent.toFixed(2)}%, açılış $${open.toFixed(2)}) işlem görüyor. Fiyat, 52 haftalık aralığının ($${week52Low.toFixed(
-        2
-      )} – $${week52High.toFixed(2)}) %${posIn52W} diliminde ve 20 periyotluk hareketli ortalamasının ($${lastMa20.toFixed(
-        2
+      }${changePercent.toFixed(2)}%, açılış ${f(open)}) işlem görüyor. Fiyat, 52 haftalık aralığının (${f(
+        week52Low
+      )} – ${f(week52High)}) %${posIn52W} diliminde ve 20 periyotluk hareketli ortalamasının (${f(
+        lastMa20
       )}) ${aboveSma ? 'üzerinde' : 'altında'} seyrediyor.`,
       catalysts: [
-        `SMA-20 ($${lastMa20.toFixed(2)}) seviyesine göre ${
+        `SMA-20 (${f(lastMa20)}) seviyesine göre ${
           aboveSma ? 'pozitif trend eğilimi' : 'ortalamaya dönüş potansiyeli'
         }.`,
-        `Gün içi işlem hacmi ${stock.volume} seviyesinde; aktif fiyat bandı $${low.toFixed(2)} – $${high.toFixed(2)}.`,
-        `Teknik direnç bölgesi olan $${resistance.toFixed(2)} üzeri kapanış momentum teyidi sağlayabilir.`,
+        `Gün içi işlem hacmi ${stock.volume} seviyesinde; aktif fiyat bandı ${f(low)} – ${f(high)}.`,
+        `Teknik direnç bölgesi olan ${f(resistance)} üzeri kapanış momentum teyidi sağlayabilir.`,
       ],
       risks: [
-        `Fiyatın $${support.toFixed(2)} acil destek seviyesinin altına kırılması teknik görünümü zayıflatabilir.`,
+        `Fiyatın ${f(support)} acil destek seviyesinin altına kırılması teknik görünümü zayıflatabilir.`,
         'Geniş piyasa çarpan daralması ve makroekonomik faiz oynaklığı riski.',
       ],
       technicalLevels: {
@@ -62,18 +65,18 @@ function buildQuantitativeAnalysis(stock: StockData, lang: Language) {
   return {
     sentiment,
     sentimentScore: score,
-    summary: `${name} (${symbol}) is trading at $${price.toFixed(2)} (${
+    summary: `${name} (${symbol}) is trading at ${f(price)} (${
       changePercent >= 0 ? '+' : ''
-    }${changePercent.toFixed(2)}% vs open $${open.toFixed(2)}). Price sits in the ${posIn52W}th percentile of its 52-week range ($${week52Low.toFixed(
-      2
-    )} – $${week52High.toFixed(2)}), trading ${aboveSma ? 'above' : 'below'} its 20-period moving average ($${lastMa20.toFixed(2)}).`,
+    }${changePercent.toFixed(2)}% vs open ${f(open)}). Price sits in the ${posIn52W}th percentile of its 52-week range (${f(
+      week52Low
+    )} – ${f(week52High)}), trading ${aboveSma ? 'above' : 'below'} its 20-period moving average (${f(lastMa20)}).`,
     catalysts: [
-      `${aboveSma ? 'Positive' : 'Mean-reversion'} technical setup relative to SMA-20 ($${lastMa20.toFixed(2)}).`,
-      `Intraday trading volume at ${stock.volume} with active spread $${low.toFixed(2)} – $${high.toFixed(2)}.`,
+      `${aboveSma ? 'Positive' : 'Mean-reversion'} technical setup relative to SMA-20 (${f(lastMa20)}).`,
+      `Intraday trading volume at ${stock.volume} with active spread ${f(low)} – ${f(high)}.`,
       ...(stock.aiInsight?.catalysts?.slice(0, 1) || []),
     ],
     risks: [
-      `Key downside invalidation if price breaks immediate support at $${support.toFixed(2)}.`,
+      `Key downside invalidation if price breaks immediate support at ${f(support)}.`,
       ...(stock.aiInsight?.risks?.slice(0, 1) || ['Broader market multiple compression and rate volatility.']),
     ],
     technicalLevels: {
@@ -117,54 +120,56 @@ function buildQuantitativeChatReply(stock: StockData, question: string, lang: La
     q.includes('pahalı') ||
     q.includes('ucuz');
 
+  const f = (v: number) => formatAssetPrice(v, stock);
+
   if (lang === 'tr') {
     const trSentiment = translateSentiment(analysis.sentiment, 'tr');
     if (asksRisk) {
-      return `$${stock.price.toFixed(2)} seviyesindeki ${stock.symbol} için temel teknik risk, $${analysis.technicalLevels.support.toFixed(
-        2
+      return `${f(stock.price)} seviyesindeki ${stock.symbol} için temel teknik risk, ${f(
+        analysis.technicalLevels.support
       )} desteğinin altına sarkmadır. Öne çıkan risk notu: ${analysis.risks.join(' ')}`;
     }
     if (asksTarget) {
-      return `${stock.symbol} için canlı kantitatif 12 aylık hedef fiyat $${analysis.technicalLevels.targetPrice.toFixed(
-        2
-      )} (güncel $${stock.price.toFixed(2)} fiyatına göre ${Number(upside) >= 0 ? '+' : ''}%${upside}) olup, ilk kırılım direnci $${analysis.technicalLevels.resistance.toFixed(
-        2
+      return `${stock.symbol} için canlı kantitatif 12 aylık hedef fiyat ${f(
+        analysis.technicalLevels.targetPrice
+      )} (güncel ${f(stock.price)} fiyatına göre ${Number(upside) >= 0 ? '+' : ''}%${upside}) olup, ilk kırılım direnci ${f(
+        analysis.technicalLevels.resistance
       )} seviyesindedir.`;
     }
     if (asksValuation) {
       const pctFromHigh =
         stock.week52High > 0 ? (((stock.week52High - stock.price) / stock.week52High) * 100).toFixed(1) : '0.0';
-      return `${stock.symbol}, 52 haftalık zirvesinin ($${stock.week52High.toFixed(2)}) %${pctFromHigh} altında, ${
+      return `${stock.symbol}, 52 haftalık zirvesinin (${f(stock.week52High)}) %${pctFromHigh} altında, ${
         stock.peRatio || 'N/A'
       } F/K oranı ve ${stock.marketCap} piyasa değeriyle işlem görüyor. Duygu durumu: ${trSentiment} (${analysis.sentimentScore}/100).`;
     }
-    return `${stock.symbol} (${stock.name}) güncel fiyatı $${stock.price.toFixed(2)} (${
+    return `${stock.symbol} (${stock.name}) güncel fiyatı ${f(stock.price)} (${
       stock.changePercent >= 0 ? '+' : ''
     }%${stock.changePercent.toFixed(2)}). Kantitatif görünüm: ${trSentiment} (%${analysis.sentimentScore} güven). ${analysis.summary}`;
   }
 
   if (asksRisk) {
-    return `For ${stock.symbol} at $${stock.price.toFixed(2)}, primary technical risk is a break below immediate support at $${analysis.technicalLevels.support.toFixed(
-      2
+    return `For ${stock.symbol} at ${f(stock.price)}, primary technical risk is a break below immediate support at ${f(
+      analysis.technicalLevels.support
     )}. Fundamentals note: ${analysis.risks.join(' ')}`;
   }
 
   if (asksTarget) {
-    return `Live quantitative target for ${stock.symbol} is $${analysis.technicalLevels.targetPrice.toFixed(
-      2
-    )} (${Number(upside) >= 0 ? '+' : ''}${upside}% vs current $${stock.price.toFixed(
-      2
-    )}), with immediate breakout resistance at $${analysis.technicalLevels.resistance.toFixed(2)}.`;
+    return `Live quantitative target for ${stock.symbol} is ${f(
+      analysis.technicalLevels.targetPrice
+    )} (${Number(upside) >= 0 ? '+' : ''}${upside}% vs current ${f(
+      stock.price
+    )}), with immediate breakout resistance at ${f(analysis.technicalLevels.resistance)}.`;
   }
 
   if (asksValuation) {
     const pctFromHigh = stock.week52High > 0 ? (((stock.week52High - stock.price) / stock.week52High) * 100).toFixed(1) : '0.0';
-    return `${stock.symbol} trades ${pctFromHigh}% off its 52-week high ($${stock.week52High.toFixed(
-      2
+    return `${stock.symbol} trades ${pctFromHigh}% off its 52-week high (${f(
+      stock.week52High
     )}) with a P/E of ${stock.peRatio || 'N/A'} and market cap ${stock.marketCap}. Sentiment posture is ${analysis.sentiment} (${analysis.sentimentScore}/100).`;
   }
 
-  return `${stock.symbol} (${stock.name}) is currently $${stock.price.toFixed(2)} (${
+  return `${stock.symbol} (${stock.name}) is currently ${f(stock.price)} (${
     stock.changePercent >= 0 ? '+' : ''
   }${stock.changePercent.toFixed(2)}%). Quantitative posture: ${analysis.sentiment} (${analysis.sentimentScore}% confidence). ${analysis.summary}`;
 }

@@ -2,9 +2,15 @@
 
 import React, { useState } from 'react';
 import { StockData } from '../data/stocks';
+import {
+  ASSET_CATEGORIES,
+  formatAssetPrice,
+  getPriceDecimals,
+} from '../data/marketCatalog';
 import { Position } from './PortfolioTracker';
 import { X, DollarSign } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
+import { translateCategoryLabel } from '../lib/i18n';
 
 interface TradeModalProps {
   isOpen: boolean;
@@ -21,16 +27,17 @@ export default function TradeModal({
   initialSymbol = 'NVDA',
   onAddPosition,
 }: TradeModalProps) {
-  const { t } = usePreferences();
+  const { lang, t } = usePreferences();
 
   const stockList = Object.values(stocks);
   const startSym = stocks[initialSymbol] ? initialSymbol : stockList[0]?.symbol || 'NVDA';
 
   const [symbol, setSymbol] = useState(startSym);
   const [sharesStr, setSharesStr] = useState('10');
-  const [buyPriceStr, setBuyPriceStr] = useState(() =>
-    (stocks[startSym]?.price ?? 0).toFixed(2)
-  );
+  const [buyPriceStr, setBuyPriceStr] = useState(() => {
+    const s = stocks[startSym];
+    return (s?.price ?? 0).toFixed(getPriceDecimals(s));
+  });
 
   if (!isOpen) return null;
 
@@ -45,7 +52,7 @@ export default function TradeModal({
     setSymbol(nextSym);
     const s = stocks[nextSym];
     if (s) {
-      setBuyPriceStr(s.price.toFixed(2));
+      setBuyPriceStr(s.price.toFixed(getPriceDecimals(s)));
     }
   };
 
@@ -94,11 +101,19 @@ export default function TradeModal({
               onChange={(e) => handleSymbolChange(e.target.value)}
               className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
             >
-              {stockList.map((s) => (
-                <option key={s.symbol} value={s.symbol}>
-                  {s.symbol} — {s.name} (${s.price.toFixed(2)})
-                </option>
-              ))}
+              {ASSET_CATEGORIES.map((cat) => {
+                const groupItems = stockList.filter((s) => (s.category || 'stocks') === cat);
+                if (groupItems.length === 0) return null;
+                return (
+                  <optgroup key={cat} label={translateCategoryLabel(cat, lang)}>
+                    {groupItems.map((s) => (
+                      <option key={s.symbol} value={s.symbol}>
+                        {s.symbol} — {s.name} ({formatAssetPrice(s.price, s)})
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </div>
 
@@ -126,7 +141,7 @@ export default function TradeModal({
                 {selectedStock && (
                   <button
                     type="button"
-                    onClick={() => setBuyPriceStr(selectedStock.price.toFixed(2))}
+                    onClick={() => setBuyPriceStr(selectedStock.price.toFixed(getPriceDecimals(selectedStock)))}
                     className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     {t.tradeModal.livePriceBtn}
@@ -136,7 +151,7 @@ export default function TradeModal({
               <input
                 type="number"
                 step="any"
-                min="0.01"
+                min="0.0001"
                 value={buyPriceStr}
                 onChange={(e) => setBuyPriceStr(e.target.value)}
                 required

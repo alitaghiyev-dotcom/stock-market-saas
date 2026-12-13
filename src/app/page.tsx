@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { INITIAL_STOCKS, MARKET_INDICES, StockData } from '../data/stocks';
+import { INITIAL_STOCKS, MARKET_INDICES, StockData, AssetCategory } from '../data/stocks';
+import { ASSET_CATEGORIES, formatAssetPrice } from '../data/marketCatalog';
 import Navbar, { WorkspaceTab } from '../components/Navbar';
 import TickerTape, { IndexQuote } from '../components/TickerTape';
 import StockChart from '../components/StockChart';
@@ -11,12 +12,17 @@ import PortfolioTracker, { Position } from '../components/PortfolioTracker';
 import TradeModal from '../components/TradeModal';
 import AlertModal, { PriceAlert } from '../components/AlertModal';
 import AuthModal, { UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
+import SymbolSearchModal from '../components/SymbolSearchModal';
 import { LandingPage } from '../components/LandingPage';
 import NewsSentimentFeed from '../components/NewsSentimentFeed';
 import PricingSection from '../components/PricingSection';
 import { usePreferences } from '../context/PreferencesContext';
-import { translateSector } from '../lib/i18n';
-import { Star, Bell, RefreshCw } from 'lucide-react';
+import {
+  translateCategoryLabel,
+  translateSector,
+  translateTypeBadge,
+} from '../lib/i18n';
+import { Star, Bell, RefreshCw, Search } from 'lucide-react';
 
 const DEFAULT_POSITIONS: Position[] = [
   { id: 'pos-1', symbol: 'NVDA', shares: 35, buyPrice: 118.50 },
@@ -41,12 +47,23 @@ export default function Home() {
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
   const [timeframe, setTimeframe] = useState<'1D' | '1W' | '1M' | '1Y'>('1D');
-  const [starredSymbols, setStarredSymbols] = useState<string[]>(['NVDA', 'AAPL', 'BTC', 'GOOGL']);
+  const [starredSymbols, setStarredSymbols] = useState<string[]>([
+    'NVDA',
+    'AAPL',
+    'XAUUSD',
+    'EURUSD',
+    'USDTRY',
+    'BTC',
+    'SPY',
+  ]);
   const [mobileFilter, setMobileFilter] = useState<'all' | 'starred' | 'gainers'>('all');
+  const [mobileCategory, setMobileCategory] = useState<'all' | AssetCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isTradeModalOpen, setIsTradeModalOpen] = useState(false);
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
+  const [searchInitialCategory, setSearchInitialCategory] = useState<'all' | AssetCategory>('all');
   const [authInitialFlow, setAuthInitialFlow] = useState<AuthFlowMode>('signin');
   const [authPreselectedPlan, setAuthPreselectedPlan] = useState<PlanTier | undefined>(undefined);
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
@@ -216,11 +233,26 @@ export default function Home() {
     [evaluateAlerts]
   );
 
+  // Global Cmd+K / Ctrl+K shortcut for TradingView-style Symbol Search Modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchInitialCategory('all');
+        setIsSearchModalOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Fetch all tracked stocks + live indices
   const syncAllMarkets = useCallback(async () => {
     try {
-      const tracked = trackedSymbolsRef.current.join(',');
-      const res = await fetch(`/api/stocks?symbols=${encodeURIComponent(tracked)}&range=1D`);
+      const extraSymbols = trackedSymbolsRef.current.filter((s) => !INITIAL_STOCKS[s]);
+      const extraQuery =
+        extraSymbols.length > 0 ? `&extra=${encodeURIComponent(extraSymbols.join(','))}` : '';
+      const res = await fetch(`/api/stocks?range=1D${extraQuery}`);
       if (res.ok) {
         const data = await res.json();
         if (data.stocks) {
@@ -409,6 +441,11 @@ export default function Home() {
     setViewMode('app');
   };
 
+  const openSymbolSearch = (cat: 'all' | AssetCategory = 'all') => {
+    setSearchInitialCategory(cat);
+    setIsSearchModalOpen(true);
+  };
+
   const userInitials = userProfile.displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -418,6 +455,7 @@ export default function Home() {
 
   const isCurrentStarred = starredSymbols.includes(currentStock.symbol);
   const mobileFilteredStocks = Object.values(stocks).filter((s) => {
+    if (mobileCategory !== 'all' && (s.category || 'stocks') !== mobileCategory) return false;
     if (mobileFilter === 'starred') return starredSymbols.includes(s.symbol);
     if (mobileFilter === 'gainers') return s.changePercent > 0;
     return true;
@@ -445,6 +483,7 @@ export default function Home() {
           onOpenSignup={openSignup}
           onTryDemo={handleTryDemo}
           onEnterTerminal={handleEnterTerminal}
+          onOpenSymbolSearch={openSymbolSearch}
           onSignOut={handleSignOut}
         />
       ) : (
@@ -456,6 +495,7 @@ export default function Home() {
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             onSelectGlobalSymbol={handleSelectGlobalSymbol}
+            onOpenSymbolSearch={() => openSymbolSearch('all')}
             openPortfolioModal={() => setIsTradeModalOpen(true)}
             openAuthModal={() => {
               setAuthInitialFlow('signin');
@@ -472,7 +512,7 @@ export default function Home() {
           <TickerTape
             indices={indices}
             onSelectTicker={(sym) => {
-              if (stocks[sym]) setSelectedSymbol(sym);
+              handleSelectGlobalSymbol(sym);
             }}
           />
 
@@ -519,6 +559,24 @@ export default function Home() {
                 <span className="text-[10px] font-mono text-zinc-500">{t.terminal.swipeAssets}</span>
               </div>
 
+              {/* Mobile Category Filter Strip */}
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+                {(['all', ...ASSET_CATEGORIES] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setMobileCategory(cat)}
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-medium whitespace-nowrap transition ${
+                      mobileCategory === cat
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
+                        : 'bg-white dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400'
+                    }`}
+                  >
+                    {translateCategoryLabel(cat, lang)}
+                  </button>
+                ))}
+              </div>
+
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 {mobileFilteredStocks.map((s) => {
                   const isSelected = s.symbol === selectedSymbol;
@@ -539,7 +597,7 @@ export default function Home() {
                           isSelected ? 'text-zinc-200' : 'text-zinc-700 dark:text-zinc-300'
                         }`}
                       >
-                        ${s.price.toFixed(1)}
+                        {formatAssetPrice(s.price, s)}
                       </span>
                       <span
                         className={`font-mono text-[10px] ${
@@ -577,6 +635,20 @@ export default function Home() {
                     <span className="text-[11px] sm:text-xs bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-mono font-medium px-1.5 py-0.5 rounded">
                       {currentStock.symbol}
                     </span>
+                    {currentStock.typeBadge && (
+                      <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400">
+                        {translateTypeBadge(currentStock.typeBadge, lang)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openSymbolSearch(currentStock.category || 'all')}
+                      className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 transition cursor-pointer"
+                      title={t.searchModal.title}
+                    >
+                      <Search size={10} />
+                      <span className="hidden sm:inline">{t.searchModal.changeSymbol}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleToggleStar(currentStock.symbol)}
@@ -680,12 +752,12 @@ export default function Home() {
 
                     <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
                       <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.week52High}</span>
-                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">${currentStock.week52High.toFixed(2)}</span>
+                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">{formatAssetPrice(currentStock.week52High, currentStock)}</span>
                     </div>
 
                     <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
                       <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.week52Low}</span>
-                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">${currentStock.week52Low.toFixed(2)}</span>
+                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">{formatAssetPrice(currentStock.week52Low, currentStock)}</span>
                     </div>
                   </div>
                 </div>
@@ -845,6 +917,24 @@ export default function Home() {
         </div>
       </footer>
         </>
+      )}
+
+      {/* Global TradingView-Style Symbol Search Modal */}
+      {isSearchModalOpen && (
+        <SymbolSearchModal
+          isOpen={isSearchModalOpen}
+          onClose={() => setIsSearchModalOpen(false)}
+          stocks={stocks}
+          selectedSymbol={selectedSymbol}
+          starredSymbols={starredSymbols}
+          onToggleStar={handleToggleStar}
+          onSelectSymbol={(sym) => {
+            handleSelectGlobalSymbol(sym);
+            setActiveTab('terminal');
+            setViewMode('app');
+          }}
+          initialCategory={searchInitialCategory}
+        />
       )}
 
       {/* Global Auth Modal (works from both Landing Page and Dashboard) */}

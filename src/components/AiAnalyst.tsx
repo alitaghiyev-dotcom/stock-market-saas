@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { StockData } from '../data/stocks';
+import { formatAssetPrice } from '../data/marketCatalog';
 import {
   Cpu,
   TrendingUp,
@@ -292,7 +293,7 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
                 <span>{t.ai.target12m}</span>
               </div>
               <span className="font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                ${insight.technicalLevels.targetPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {formatAssetPrice(insight.technicalLevels.targetPrice, stock)}
               </span>
             </div>
 
@@ -302,7 +303,7 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
                   {t.ai.support}
                 </div>
                 <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                  ${insight.technicalLevels.support.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatAssetPrice(insight.technicalLevels.support, stock)}
                 </div>
               </div>
 
@@ -311,7 +312,7 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
                   {t.ai.resistance}
                 </div>
                 <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
-                  ${insight.technicalLevels.resistance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {formatAssetPrice(insight.technicalLevels.resistance, stock)}
                 </div>
               </div>
             </div>

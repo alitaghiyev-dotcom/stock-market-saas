@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { INITIAL_STOCKS, MARKET_INDICES, StockData } from '@/data/stocks';
-import { fetchLiveIndices, fetchLiveStock, TimeframeKey } from '@/lib/marketService';
+import {
+  fetchLiveIndices,
+  fetchLiveStock,
+  fetchLiveStocksBatch,
+  TimeframeKey,
+} from '@/lib/marketService';
 
 const VALID_TIMEFRAMES: TimeframeKey[] = ['1D', '1W', '1M', '1Y'];
 
@@ -8,6 +13,7 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const singleSymbol = searchParams.get('symbol');
   const symbolsParam = searchParams.get('symbols');
+  const extraParam = searchParams.get('extra');
   const rawRange = (searchParams.get('range') || '1D').toUpperCase() as TimeframeKey;
   const timeframe: TimeframeKey = VALID_TIMEFRAMES.includes(rawRange) ? rawRange : '1D';
   const includeIndices = searchParams.get('indices') !== 'false';
@@ -23,36 +29,41 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const requestedSymbols = symbolsParam
+    const baseSymbols = symbolsParam
       ? symbolsParam
           .split(',')
           .map((s) => s.trim().toUpperCase())
           .filter(Boolean)
       : Object.keys(INITIAL_STOCKS);
 
-    const [stockSettled, indices] = await Promise.all([
-      Promise.allSettled(requestedSymbols.map((sym) => fetchLiveStock(sym, timeframe))),
+    const extraSymbols = extraParam
+      ? extraParam
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      : [];
+
+    const requestedSymbols = Array.from(new Set([...baseSymbols, ...extraSymbols]));
+
+    const [{ stocks, liveCount }, indices] = await Promise.all([
+      fetchLiveStocksBatch(requestedSymbols, timeframe),
       includeIndices ? fetchLiveIndices() : Promise.resolve(MARKET_INDICES),
     ]);
 
-    const stocks: Record<string, StockData> = {};
-    let liveCount = 0;
-
-    requestedSymbols.forEach((sym, idx) => {
-      const res = stockSettled[idx];
-      if (res && res.status === 'fulfilled') {
-        stocks[sym] = res.value;
-        liveCount += 1;
-      } else if (INITIAL_STOCKS[sym]) {
-        stocks[sym] = INITIAL_STOCKS[sym];
-      }
-    });
+    const finalStocks: Record<string, StockData> =
+      Object.keys(stocks).length > 0 ? stocks : INITIAL_STOCKS;
 
     return NextResponse.json({
-      stocks,
+      stocks: finalStocks,
       indices,
       liveCount,
-      source: liveCount > 0 ? (process.env.FINNHUB_API_KEY ? 'live-finnhub+yahoo' : 'live-yahoo') : 'fallback',
+      totalCount: Object.keys(finalStocks).length,
+      source:
+        liveCount > 0
+          ? process.env.FINNHUB_API_KEY
+            ? 'live-finnhub+yahoo'
+            : 'live-yahoo'
+          : 'fallback',
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -61,6 +72,8 @@ export async function GET(req: NextRequest) {
       {
         stocks: INITIAL_STOCKS,
         indices: MARKET_INDICES,
+        liveCount: 0,
+        totalCount: Object.keys(INITIAL_STOCKS).length,
         source: 'fallback',
         updatedAt: new Date().toISOString(),
       },
@@ -68,4 +81,3 @@ export async function GET(req: NextRequest) {
     );
   }
 }
-

@@ -7,6 +7,7 @@ import { translateIndexName } from '../lib/i18n';
 
 export interface IndexQuote {
   symbol: string;
+  targetSymbol?: string;
   value: string;
   change: string;
   percent: string;
@@ -29,7 +30,7 @@ export function TickerTape({ indices = MARKET_INDICES, onSelectTicker }: TickerT
             <button
               key={idx.symbol}
               type="button"
-              onClick={() => onSelectTicker?.(idx.symbol)}
+              onClick={() => onSelectTicker?.(idx.targetSymbol || idx.symbol)}
               className="flex items-center gap-2 text-xs hover:opacity-80 transition-opacity cursor-pointer"
             >
               <span className="font-semibold text-zinc-600 dark:text-zinc-400 tracking-wide">

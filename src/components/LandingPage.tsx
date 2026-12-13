@@ -1,13 +1,20 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { StockData } from '../data/stocks';
+import { StockData, AssetCategory } from '../data/stocks';
+import {
+  ASSET_CATEGORIES,
+  formatAssetPrice,
+  getPriceDecimals,
+} from '../data/marketCatalog';
 import { TickerTape, IndexQuote } from './TickerTape';
 import { PlanTier } from './AuthModal';
 import { usePreferences } from '../context/PreferencesContext';
 import {
   translateSentiment,
   getLocalizedBaselineInsight,
+  translateCategoryLabel,
+  translateTypeBadge,
 } from '../lib/i18n';
 import {
   Activity,
@@ -35,11 +42,27 @@ interface LandingPageProps {
   onOpenSignup: (plan?: PlanTier) => void;
   onTryDemo: () => void;
   onEnterTerminal: (symbol?: string) => void;
+  onOpenSymbolSearch?: (category?: 'all' | AssetCategory) => void;
   onSignOut: () => void;
 }
 
-const PREVIEW_SYMBOLS = ['NVDA', 'AAPL', 'TSLA', 'MSFT', 'BTC', 'ETH'];
-const SCREENER_SYMBOLS = ['NVDA', 'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'TSLA', 'BTC', 'ETH'];
+const PREVIEW_SYMBOLS = ['NVDA', 'BTC', 'XAUUSD', 'EURUSD', 'SPY', 'NQ1!', 'THYAO.IS'];
+const ALL_SCREENER_SYMBOLS = [
+  'NVDA',
+  'AAPL',
+  'MSFT',
+  'THYAO.IS',
+  'SPY',
+  'QQQ',
+  'XAUUSD',
+  'NQ1!',
+  'WTI',
+  'EURUSD',
+  'USDTRY',
+  'BTC',
+  'ETH',
+  'SPX',
+];
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   stocks,
@@ -51,12 +74,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenSignup,
   onTryDemo,
   onEnterTerminal,
+  onOpenSymbolSearch,
   onSignOut,
 }) => {
   const { lang, setLang, theme, toggleTheme, t } = usePreferences();
   const [previewSymbol, setPreviewSymbol] = useState<string>('NVDA');
+  const [screenerCategory, setScreenerCategory] = useState<'all' | AssetCategory>('all');
 
   const previewStock = stocks[previewSymbol] || stocks['NVDA'];
+  const previewDec = getPriceDecimals(previewStock);
+
+  const screenerStocks = useMemo(() => {
+    if (screenerCategory === 'all') {
+      return ALL_SCREENER_SYMBOLS.map((sym) => stocks[sym]).filter(
+        (s): s is StockData => Boolean(s)
+      );
+    }
+    return Object.values(stocks).filter(
+      (s) => (s.category || 'stocks') === screenerCategory
+    );
+  }, [stocks, screenerCategory]);
   const previewSeries = useMemo(
     () => previewStock?.history['1D'] || [],
     [previewStock]
@@ -436,7 +473,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </div>
                       <div className="flex items-baseline gap-2.5 mt-1">
                         <span className="text-2xl sm:text-3xl font-semibold font-mono text-zinc-950 dark:text-white">
-                          ${previewStock.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatAssetPrice(previewStock.price, previewStock)}
                         </span>
                         <span
                           className={`text-xs font-mono font-medium ${
@@ -446,7 +483,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           }`}
                         >
                           {isPreviewUp ? '+' : ''}
-                          {previewStock.change.toFixed(2)} ({isPreviewUp ? '+' : ''}
+                          {previewStock.change.toFixed(previewDec)} ({isPreviewUp ? '+' : ''}
                           {previewStock.changePercent.toFixed(2)}%)
                         </span>
                       </div>
@@ -456,11 +493,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <div className="flex items-center gap-1.5 text-[10px] font-mono">
                       <div className="px-2 py-1 rounded bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400">
                         <span className="opacity-70 mr-1">{t.landing.bid}</span>
-                        <span className="font-semibold">${bidPrice.toFixed(2)}</span>
+                        <span className="font-semibold">{formatAssetPrice(bidPrice, previewStock)}</span>
                       </div>
                       <div className="px-2 py-1 rounded bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-rose-700 dark:text-rose-400">
                         <span className="opacity-70 mr-1">{t.landing.ask}</span>
-                        <span className="font-semibold">${askPrice.toFixed(2)}</span>
+                        <span className="font-semibold">{formatAssetPrice(askPrice, previewStock)}</span>
                       </div>
                     </div>
                   </div>
@@ -552,19 +589,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <div className="grid grid-cols-5 gap-1.5 text-[10px] sm:text-[11px] font-mono">
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.open}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">${previewStock.open.toFixed(2)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.open, previewStock)}</span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.high}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">${previewStock.high.toFixed(2)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.high, previewStock)}</span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.low}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">${previewStock.low.toFixed(2)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.low, previewStock)}</span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.landing.week52HighShort}</span>
-                      <span className="text-zinc-900 dark:text-zinc-200">${previewStock.week52High.toFixed(0)}</span>
+                      <span className="text-zinc-900 dark:text-zinc-200">{formatAssetPrice(previewStock.week52High, previewStock)}</span>
                     </div>
                     <div className="bg-zinc-50 dark:bg-zinc-900/60 p-2 rounded border border-zinc-200 dark:border-zinc-800/60">
                       <span className="text-zinc-500 block text-[9px]">{t.common.volShort}</span>
@@ -591,12 +628,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       </span>
                       <div className="flex items-center gap-3 text-[10px] text-zinc-500 dark:text-zinc-400">
                         <span>
-                          {t.landing.supportLabel}: ${previewInsight.technicalLevels.support.toFixed(0)}
+                          {t.landing.supportLabel}: {formatAssetPrice(previewInsight.technicalLevels.support, previewStock)}
                         </span>
                         <span>
                           {t.landing.targetLabel}:{' '}
                           <strong className="text-zinc-900 dark:text-zinc-200">
-                            ${previewInsight.technicalLevels.targetPrice.toFixed(0)}
+                            {formatAssetPrice(previewInsight.technicalLevels.targetPrice, previewStock)}
                           </strong>
                         </span>
                       </div>
@@ -644,12 +681,39 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => (isSignedIn ? onEnterTerminal() : onTryDemo())}
-            className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white font-mono inline-flex items-center gap-1 transition"
+            onClick={() =>
+              onOpenSymbolSearch
+                ? onOpenSymbolSearch(screenerCategory)
+                : isSignedIn
+                ? onEnterTerminal()
+                : onTryDemo()
+            }
+            className="text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white font-mono inline-flex items-center gap-1 transition cursor-pointer"
           >
             <span>{t.landing.screenerExplore}</span>
             <ArrowRight size={12} />
           </button>
+        </div>
+
+        {/* Asset Class Category Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-3 mb-2">
+          {(['all', ...ASSET_CATEGORIES] as const).map((cat) => {
+            const active = screenerCategory === cat;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setScreenerCategory(cat)}
+                className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 shadow-2xs'
+                    : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-white border border-zinc-200 dark:border-zinc-800'
+                }`}
+              >
+                {translateCategoryLabel(cat, lang)}
+              </button>
+            );
+          })}
         </div>
 
         {/* Desktop Screener Table */}
@@ -667,27 +731,30 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/50">
-              {SCREENER_SYMBOLS.map((sym) => {
-                const s = stocks[sym];
-                if (!s) return null;
+              {screenerStocks.map((s) => {
                 const up = s.changePercent >= 0;
-                const span = Math.max(s.high - s.low, 0.01);
+                const span = Math.max(s.high - s.low, 0.0001);
                 const posPct = Math.max(4, Math.min(96, ((s.price - s.low) / span) * 100));
                 return (
                   <tr
-                    key={sym}
+                    key={s.symbol}
                     className="hover:bg-zinc-50 dark:hover:bg-zinc-800/30 transition"
                   >
                     <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-zinc-950 dark:text-white">{s.symbol}</span>
-                        <span className="font-sans text-zinc-500 dark:text-zinc-400 text-[11px]">
+                        {s.typeBadge && (
+                          <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                            {translateTypeBadge(s.typeBadge, lang)}
+                          </span>
+                        )}
+                        <span className="font-sans text-zinc-500 dark:text-zinc-400 text-[11px] truncate max-w-[180px]">
                           {s.name}
                         </span>
                       </div>
                     </td>
                     <td className="py-3 px-4 font-semibold text-zinc-900 dark:text-zinc-100">
-                      ${s.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {formatAssetPrice(s.price, s)}
                     </td>
                     <td className="py-3 px-4">
                       <span
@@ -700,9 +767,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         {up ? `+${s.changePercent.toFixed(2)}%` : `${s.changePercent.toFixed(2)}%`}
                       </span>
                     </td>
-                    <td className="py-3 px-4 w-44">
+                    <td className="py-3 px-4 w-48">
                       <div className="flex items-center gap-2 text-[10px] text-zinc-500">
-                        <span>${s.low.toFixed(0)}</span>
+                        <span>{formatAssetPrice(s.low, s)}</span>
                         <div className="relative flex-1 h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full">
                           <div
                             className={`absolute top-1/2 -translate-y-1/2 w-2 h-2 rounded-full ${
@@ -711,7 +778,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                             style={{ left: `calc(${posPct}% - 4px)` }}
                           />
                         </div>
-                        <span>${s.high.toFixed(0)}</span>
+                        <span>{formatAssetPrice(s.high, s)}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-zinc-600 dark:text-zinc-400">{s.volume}</td>
@@ -731,8 +798,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
-                        onClick={() => (isSignedIn ? onEnterTerminal(sym) : onOpenLogin())}
-                        className="font-sans text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 transition"
+                        onClick={() => (isSignedIn ? onEnterTerminal(s.symbol) : onTryDemo())}
+                        className="font-sans text-[11px] font-medium text-zinc-800 dark:text-zinc-200 hover:text-zinc-950 dark:hover:text-white px-2.5 py-1 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 transition cursor-pointer"
                       >
                         {t.landing.tradeBtn}
                       </button>
@@ -746,20 +813,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Mobile Screener Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:hidden">
-          {SCREENER_SYMBOLS.map((sym) => {
-            const s = stocks[sym];
-            if (!s) return null;
+          {screenerStocks.map((s) => {
             const up = s.changePercent >= 0;
             return (
               <div
-                key={sym}
+                key={s.symbol}
                 className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3.5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono font-semibold text-sm text-zinc-950 dark:text-white">
                       {s.symbol}
                     </span>
+                    {s.typeBadge && (
+                      <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                        {translateTypeBadge(s.typeBadge, lang)}
+                      </span>
+                    )}
                     <span
                       className={`font-mono text-[11px] font-medium ${
                         up
@@ -776,12 +846,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
                 <div className="text-right flex-shrink-0">
                   <span className="font-mono font-semibold text-sm text-zinc-950 dark:text-white block">
-                    ${s.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {formatAssetPrice(s.price, s)}
                   </span>
                   <button
                     type="button"
-                    onClick={() => (isSignedIn ? onEnterTerminal(sym) : onOpenLogin())}
-                    className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:underline mt-0.5"
+                    onClick={() => (isSignedIn ? onEnterTerminal(s.symbol) : onTryDemo())}
+                    className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 hover:underline mt-0.5 cursor-pointer"
                   >
                     {t.landing.tradeBtn}
                   </button>
