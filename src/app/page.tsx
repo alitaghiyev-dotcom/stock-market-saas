@@ -2,19 +2,20 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { INITIAL_STOCKS, MARKET_INDICES, StockData } from '../data/stocks';
-import { Navbar } from '../components/Navbar';
-import { TickerTape, IndexQuote } from '../components/TickerTape';
-import { StockChart } from '../components/StockChart';
-import { Watchlist } from '../components/Watchlist';
-import { AiAnalyst } from '../components/AiAnalyst';
-import { PortfolioTracker, Position } from '../components/PortfolioTracker';
-import { TradeModal } from '../components/TradeModal';
-import { AlertModal, PriceAlert } from '../components/AlertModal';
-import { AuthModal, UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
+import Navbar, { WorkspaceTab } from '../components/Navbar';
+import TickerTape, { IndexQuote } from '../components/TickerTape';
+import StockChart from '../components/StockChart';
+import Watchlist from '../components/Watchlist';
+import AiAnalyst from '../components/AiAnalyst';
+import PortfolioTracker, { Position } from '../components/PortfolioTracker';
+import TradeModal from '../components/TradeModal';
+import AlertModal, { PriceAlert } from '../components/AlertModal';
+import AuthModal, { UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
 import { LandingPage } from '../components/LandingPage';
-import { NewsSentimentFeed } from '../components/NewsSentimentFeed';
-import { PricingSection } from '../components/PricingSection';
-import { ProposalView } from '../components/ProposalView';
+import NewsSentimentFeed from '../components/NewsSentimentFeed';
+import PricingSection from '../components/PricingSection';
+import { usePreferences } from '../context/PreferencesContext';
+import { translateSector } from '../lib/i18n';
 import { Star, Bell, RefreshCw } from 'lucide-react';
 
 const DEFAULT_POSITIONS: Position[] = [
@@ -32,15 +33,10 @@ const DEFAULT_USER: UserProfile = {
   twoFactorEnabled: true,
 };
 
-const PLAN_NAMES: Record<PlanTier, string> = {
-  starter: 'Starter Free',
-  pro: 'Pro Trader',
-  enterprise: 'B2B API Enterprise',
-};
-
 export default function Home() {
+  const { lang, t } = usePreferences();
   const [viewMode, setViewMode] = useState<'landing' | 'app'>('landing');
-  const [activeTab, setActiveTab] = useState<'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing' | 'proposal'>('terminal');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('terminal');
   const [stocks, setStocks] = useState<Record<string, StockData>>(INITIAL_STOCKS);
   const [indices, setIndices] = useState<IndexQuote[]>(MARKET_INDICES);
   const [selectedSymbol, setSelectedSymbol] = useState<string>('NVDA');
@@ -182,7 +178,9 @@ export default function Home() {
           if (hit) {
             anyTriggered = true;
             showToast(
-              `Alert triggered: ${al.symbol} hit $${livePrice.toFixed(2)} (${al.condition} $${al.targetPrice.toFixed(2)})`
+              `${t.terminal.toastAlertTriggered} ${al.symbol} ${t.terminal.toastHit} $${livePrice.toFixed(2)} (${
+                al.condition === 'above' ? t.alertModal.above : t.alertModal.below
+              } $${al.targetPrice.toFixed(2)})`
             );
             return { ...al, triggered: true };
           }
@@ -191,7 +189,7 @@ export default function Home() {
         return anyTriggered ? nextAlerts : prevAlerts;
       });
     },
-    [showToast]
+    [showToast, t]
   );
 
   // Merge newly fetched stocks into state cleanly
@@ -311,7 +309,7 @@ export default function Home() {
     setIsLiveSyncing(true);
     try {
       await Promise.all([syncAllMarkets(), fetchSymbolTimeframe(selectedSymbol, timeframe)]);
-      showToast(`Live market quotes synced for ${selectedSymbol}`);
+      showToast(`${t.terminal.toastSynced} ${selectedSymbol}`);
     } finally {
       setIsLiveSyncing(false);
     }
@@ -340,7 +338,13 @@ export default function Home() {
 
   const handleSelectPlan = (plan: PlanTier) => {
     setActivePlan(plan);
-    showToast(`Active tier switched to ${PLAN_NAMES[plan]}`);
+    const label =
+      plan === 'enterprise'
+        ? t.authModal.planEnterprise
+        : plan === 'pro'
+          ? t.authModal.planPro
+          : t.authModal.planStarter;
+    showToast(`${t.terminal.toastPlanSwitched} ${label}`);
   };
 
   const openLogin = () => {
@@ -357,22 +361,23 @@ export default function Home() {
 
   const handleTryDemo = () => {
     setUserProfile({
-      displayName: 'Demo Investor',
-      email: 'investor@pulsetrade.ai',
+      displayName: 'Demo Trader',
+      email: 'demo@pulsetrade.app',
       signedIn: true,
       twoFactorEnabled: true,
+      sessionId: `ba_demo_${Math.random().toString(36).slice(2, 10)}`,
     });
     setActivePlan('pro');
     setActiveTab('terminal');
     setViewMode('app');
-    showToast('Signed in with Demo Investor account');
+    showToast(t.terminal.toastDemoSignedIn);
   };
 
   const handleSignOut = () => {
     setUserProfile((prev) => ({ ...prev, signedIn: false }));
     setIsAuthModalOpen(false);
     setViewMode('landing');
-    showToast('Signed out of PulseTrade');
+    showToast(t.terminal.toastSignedOut);
   };
 
   const handleAuthSuccess = (
@@ -386,13 +391,13 @@ export default function Home() {
       setViewMode('app');
     }
     if (mode === 'signup') {
-      showToast(`Welcome, ${nextUser.displayName}! Account created.`);
+      showToast(`${t.terminal.toastWelcomeNew} ${nextUser.displayName}`);
     } else if (mode === 'signin') {
-      showToast(`Welcome back, ${nextUser.displayName}`);
+      showToast(`${t.terminal.toastWelcomeBack} ${nextUser.displayName}`);
     } else if (mode === 'demo') {
-      showToast('Signed in with Demo Investor account');
+      showToast(t.terminal.toastDemoSignedIn);
     } else {
-      showToast('Account settings updated');
+      showToast(t.terminal.toastSettingsUpdated);
     }
   };
 
@@ -420,12 +425,12 @@ export default function Home() {
   const activeAlertsCount = alerts.filter((a) => !a.triggered).length;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#09090b] text-zinc-100 font-sans selection:bg-zinc-700 selection:text-white">
+    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 font-sans selection:bg-zinc-300 dark:selection:bg-zinc-700 selection:text-zinc-900 dark:selection:text-white transition-colors">
       {/* Global Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-[#18181c] border border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg max-w-[calc(100vw-1.5rem)]">
-          <Bell size={13} className="text-emerald-400 flex-shrink-0" />
-          <span className="text-zinc-200 font-mono text-[11px]">{toastMessage}</span>
+        <div className="fixed top-14 sm:top-16 right-3 sm:right-6 z-50 bg-white dark:bg-[#18181c] border border-zinc-200 dark:border-zinc-700 p-2.5 sm:p-3 rounded-lg flex items-center gap-2 text-xs animate-fadeIn shadow-lg max-w-[calc(100vw-1.5rem)]">
+          <Bell size={13} className="text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+          <span className="text-zinc-800 dark:text-zinc-200 font-mono text-[11px]">{toastMessage}</span>
         </div>
       )}
 
@@ -479,33 +484,39 @@ export default function Home() {
             {/* Mobile Filter & Quick Horizontal Asset Bar */}
             <div className="lg:hidden space-y-1.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center bg-zinc-900 border border-zinc-800/80 p-0.5 rounded-lg text-[10px]">
+                <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800/80 p-0.5 rounded-lg text-[10px]">
                   <button
                     onClick={() => setMobileFilter('all')}
                     className={`px-2 py-0.5 rounded transition ${
-                      mobileFilter === 'all' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400'
+                      mobileFilter === 'all'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white font-medium shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
-                    All ({Object.keys(stocks).length})
+                    {t.common.all} ({Object.keys(stocks).length})
                   </button>
                   <button
                     onClick={() => setMobileFilter('starred')}
                     className={`px-2 py-0.5 rounded transition ${
-                      mobileFilter === 'starred' ? 'bg-zinc-800 text-amber-300 font-medium' : 'text-zinc-400'
+                      mobileFilter === 'starred'
+                        ? 'bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-300 font-medium shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
-                    Watchlist
+                    {t.common.watchlist}
                   </button>
                   <button
                     onClick={() => setMobileFilter('gainers')}
                     className={`px-2 py-0.5 rounded transition ${
-                      mobileFilter === 'gainers' ? 'bg-zinc-800 text-emerald-400 font-medium' : 'text-zinc-400'
+                      mobileFilter === 'gainers'
+                        ? 'bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 font-medium shadow-xs'
+                        : 'text-zinc-500 dark:text-zinc-400'
                     }`}
                   >
-                    Gainers
+                    {t.common.gainers}
                   </button>
                 </div>
-                <span className="text-[10px] font-mono text-zinc-500">Swipe assets →</span>
+                <span className="text-[10px] font-mono text-zinc-500">{t.terminal.swipeAssets}</span>
               </div>
 
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
@@ -518,43 +529,59 @@ export default function Home() {
                       onClick={() => setSelectedSymbol(s.symbol)}
                       className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs whitespace-nowrap transition ${
                         isSelected
-                          ? 'bg-zinc-800 border-zinc-600 text-white shadow-xs font-semibold'
-                          : 'bg-zinc-900/60 border-zinc-800 text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-zinc-900 dark:bg-zinc-800 border-zinc-900 dark:border-zinc-600 text-white shadow-xs font-semibold'
+                          : 'bg-white dark:bg-zinc-900/60 border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                       }`}
                     >
                       <span className="font-mono">{s.symbol}</span>
-                      <span className="font-mono text-[11px] text-zinc-300">${s.price.toFixed(1)}</span>
-                      <span className={`font-mono text-[10px] ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      <span
+                        className={`font-mono text-[11px] ${
+                          isSelected ? 'text-zinc-200' : 'text-zinc-700 dark:text-zinc-300'
+                        }`}
+                      >
+                        ${s.price.toFixed(1)}
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          isUp
+                            ? isSelected
+                              ? 'text-emerald-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                            : isSelected
+                              ? 'text-rose-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
                         {isUp ? `+${s.changePercent.toFixed(1)}%` : `${s.changePercent.toFixed(1)}%`}
                       </span>
                     </button>
                   );
                 })}
                 {mobileFilteredStocks.length === 0 && (
-                  <span className="text-[11px] text-zinc-500 py-1">No assets match filter.</span>
+                  <span className="text-[11px] text-zinc-500 py-1">{t.watchlist.empty}</span>
                 )}
               </div>
             </div>
 
             {/* Stock Header */}
-            <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors shadow-xs dark:shadow-none">
               <div className="flex items-center gap-2.5 sm:gap-3.5">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-bold font-mono text-white">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center text-xs font-bold font-mono text-zinc-900 dark:text-white">
                   {currentStock.symbol.slice(0, 3)}
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <h1 className="text-base sm:text-xl font-semibold text-white tracking-tight">
+                    <h1 className="text-base sm:text-xl font-semibold text-zinc-900 dark:text-white tracking-tight">
                       {currentStock.name}
                     </h1>
-                    <span className="text-[11px] sm:text-xs bg-zinc-800 text-zinc-300 font-mono font-medium px-1.5 py-0.5 rounded">
+                    <span className="text-[11px] sm:text-xs bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-mono font-medium px-1.5 py-0.5 rounded">
                       {currentStock.symbol}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleToggleStar(currentStock.symbol)}
-                      className="text-zinc-600 hover:text-amber-400 transition"
-                      title={isCurrentStarred ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                      className="text-zinc-400 dark:text-zinc-600 hover:text-amber-500 dark:hover:text-amber-400 transition"
+                      title={t.common.watchlist}
                     >
                       <Star
                         size={14}
@@ -562,17 +589,17 @@ export default function Home() {
                       />
                     </button>
                   </div>
-                  <div className="flex items-center gap-2 text-[11px] sm:text-xs text-zinc-400 mt-0.5 flex-wrap">
-                    <span>{currentStock.sector}</span>
+                  <div className="flex items-center gap-2 text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 flex-wrap">
+                    <span>{translateSector(currentStock.sector, lang)}</span>
                     {currentStock.exchange && (
                       <>
-                        <span className="text-zinc-600">•</span>
+                        <span className="text-zinc-400 dark:text-zinc-600">•</span>
                         <span className="font-mono text-[10px] sm:text-[11px]">{currentStock.exchange}</span>
                       </>
                     )}
-                    <span className="text-zinc-600">•</span>
+                    <span className="text-zinc-400 dark:text-zinc-600">•</span>
                     <span className="font-mono text-[10px] sm:text-[11px] uppercase">
-                      {dataSource.startsWith('live') ? 'LIVE FEED' : dataSource}
+                      {dataSource.startsWith('live') ? t.common.liveFeed : dataSource}
                     </span>
                   </div>
                 </div>
@@ -583,21 +610,21 @@ export default function Home() {
                 <button
                   onClick={handleManualSync}
                   disabled={isLiveSyncing}
-                  className="flex items-center gap-1 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition disabled:opacity-50"
-                  title="Sync live API quote"
+                  className="flex items-center gap-1 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition disabled:opacity-50 cursor-pointer"
+                  title={t.terminal.syncBtn}
                 >
-                  <RefreshCw size={12} className={isLiveSyncing ? 'animate-spin text-emerald-400' : 'text-zinc-400'} />
-                  <span className="hidden sm:inline">Sync</span>
+                  <RefreshCw size={12} className={isLiveSyncing ? 'animate-spin text-emerald-500 dark:text-emerald-400' : 'text-zinc-500 dark:text-zinc-400'} />
+                  <span className="hidden sm:inline">{t.terminal.syncBtn}</span>
                 </button>
 
                 <button
                   onClick={() => setIsAlertModalOpen(true)}
-                  className="flex items-center gap-1.5 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition"
+                  className="flex items-center gap-1.5 bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 text-xs font-medium px-2.5 py-1.5 rounded-lg transition cursor-pointer"
                 >
-                  <Bell size={12} className="text-zinc-400" />
-                  <span>Alert</span>
+                  <Bell size={12} className="text-zinc-500 dark:text-zinc-400" />
+                  <span>{t.terminal.alertBtn}</span>
                   {activeAlertsCount > 0 && (
-                    <span className="text-[10px] font-mono bg-zinc-800 text-zinc-200 px-1 rounded">
+                    <span className="text-[10px] font-mono bg-zinc-200 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 px-1 rounded">
                       {activeAlertsCount}
                     </span>
                   )}
@@ -605,9 +632,9 @@ export default function Home() {
 
                 <button
                   onClick={() => setIsTradeModalOpen(true)}
-                  className="bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-medium px-3 py-1.5 rounded-lg transition shadow-sm"
+                  className="bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-medium px-3 py-1.5 rounded-lg transition shadow-sm cursor-pointer"
                 >
-                  + Add Position
+                  {t.terminal.addPositionBtn}
                 </button>
               </div>
             </div>
@@ -617,11 +644,11 @@ export default function Home() {
               {/* Left Column: Watchlist */}
               <div className="hidden lg:block lg:col-span-3">
                 <Watchlist
-                  stocks={stocks}
+                  stocks={Object.values(stocks)}
                   selectedSymbol={selectedSymbol}
                   onSelectStock={(sym) => setSelectedSymbol(sym)}
                   starredSymbols={starredSymbols}
-                  toggleStar={handleToggleStar}
+                  onToggleStar={handleToggleStar}
                   searchFilter={searchQuery}
                 />
               </div>
@@ -636,29 +663,29 @@ export default function Home() {
                 />
 
                 {/* Fundamental Metrics */}
-                <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-3 sm:p-4">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400 block mb-2">
-                    Valuation &amp; Fundamentals
+                <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 transition-colors shadow-xs dark:shadow-none">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 block mb-2">
+                    {t.terminal.valuationTitle}
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 text-xs">
-                    <div className="bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-800/50">
-                      <span className="text-zinc-400 block text-[10px] uppercase font-mono">Market Cap</span>
-                      <span className="font-mono font-medium text-white text-xs">{currentStock.marketCap}</span>
+                    <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
+                      <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.marketCap}</span>
+                      <span className="font-mono font-medium text-zinc-900 dark:text-white text-xs">{currentStock.marketCap}</span>
                     </div>
 
-                    <div className="bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-800/50">
-                      <span className="text-zinc-400 block text-[10px] uppercase font-mono">P/E Ratio</span>
-                      <span className="font-mono font-medium text-white text-xs">{currentStock.peRatio || 'N/A'}</span>
+                    <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
+                      <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.peRatio}</span>
+                      <span className="font-mono font-medium text-zinc-900 dark:text-white text-xs">{currentStock.peRatio || 'N/A'}</span>
                     </div>
 
-                    <div className="bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-800/50">
-                      <span className="text-zinc-400 block text-[10px] uppercase font-mono">52W High</span>
-                      <span className="font-mono font-medium text-zinc-200 text-xs">${currentStock.week52High.toFixed(2)}</span>
+                    <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
+                      <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.week52High}</span>
+                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">${currentStock.week52High.toFixed(2)}</span>
                     </div>
 
-                    <div className="bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-800/50">
-                      <span className="text-zinc-400 block text-[10px] uppercase font-mono">52W Low</span>
-                      <span className="font-mono font-medium text-zinc-200 text-xs">${currentStock.week52Low.toFixed(2)}</span>
+                    <div className="bg-zinc-50 dark:bg-zinc-900/50 p-2 sm:p-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800/50">
+                      <span className="text-zinc-500 dark:text-zinc-400 block text-[10px] uppercase font-mono">{t.terminal.week52Low}</span>
+                      <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200 text-xs">${currentStock.week52Low.toFixed(2)}</span>
                     </div>
                   </div>
                 </div>
@@ -666,7 +693,7 @@ export default function Home() {
 
               {/* Right Column: Market Intelligence */}
               <div className="lg:col-span-12 xl:col-span-3">
-                <AiAnalyst key={currentStock.symbol} stock={currentStock} />
+                <AiAnalyst key={`${currentStock.symbol}-${lang}`} stock={currentStock} />
               </div>
             </div>
 
@@ -696,7 +723,7 @@ export default function Home() {
               }}
               onResetDemo={() => {
                 setPositions(DEFAULT_POSITIONS);
-                showToast('Demo portfolio restored');
+                showToast(t.terminal.toastDemoRestored);
               }}
             />
           </div>
@@ -705,18 +732,20 @@ export default function Home() {
         {/* VIEW 3: AI INTELLIGENCE ROOM */}
         {activeTab === 'ai' && (
           <div className="max-w-4xl mx-auto animate-fadeIn space-y-3">
-            <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/70 rounded-xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors shadow-xs dark:shadow-none">
               <div>
-                <h2 className="text-sm font-semibold text-white">Dedicated Intelligence Feed</h2>
-                <span className="text-xs text-zinc-400">Select asset to view automated NLP thesis</span>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">{t.ai.dedicatedTitle}</h2>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400">{t.ai.dedicatedSubtitle}</span>
               </div>
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
                 {Object.keys(stocks).map((sym) => (
                   <button
                     key={sym}
                     onClick={() => setSelectedSymbol(sym)}
-                    className={`px-2.5 py-1 text-xs font-mono rounded-md transition whitespace-nowrap ${
-                      selectedSymbol === sym ? 'bg-zinc-100 text-zinc-950 font-medium' : 'bg-zinc-900 text-zinc-400 hover:text-white'
+                    className={`px-2.5 py-1 text-xs font-mono rounded-md transition whitespace-nowrap cursor-pointer ${
+                      selectedSymbol === sym
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 font-medium'
+                        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                     }`}
                   >
                     {sym}
@@ -725,7 +754,7 @@ export default function Home() {
               </div>
             </div>
             <div className="min-h-[500px]">
-              <AiAnalyst key={currentStock.symbol} stock={currentStock} />
+              <AiAnalyst key={`${currentStock.symbol}-${lang}`} stock={currentStock} />
             </div>
           </div>
         )}
@@ -743,13 +772,10 @@ export default function Home() {
           </div>
         )}
 
-        {/* VIEW 5: PRICING & BMC */}
+        {/* VIEW 5: PRICING */}
         {activeTab === 'pricing' && (
           <PricingSection activePlan={activePlan} onSelectPlan={handleSelectPlan} />
         )}
-
-        {/* VIEW 6: PROPOSAL */}
-        {activeTab === 'proposal' && <ProposalView />}
       </main>
 
       {/* Trade Modal (mounts fresh with live selectedSymbol & price) */}
@@ -761,7 +787,7 @@ export default function Home() {
           initialSymbol={selectedSymbol}
           onAddPosition={(newPos) => {
             setPositions((prev) => [newPos, ...prev]);
-            showToast(`Added ${newPos.shares} ${newPos.symbol} @ $${newPos.buyPrice.toFixed(2)}`);
+            showToast(`${t.terminal.toastPositionAdded} ${newPos.shares} ${newPos.symbol} @ $${newPos.buyPrice.toFixed(2)}`);
           }}
         />
       )}
@@ -776,30 +802,45 @@ export default function Home() {
           alerts={alerts}
           onAddAlert={(newAlert) => {
             setAlerts((prev) => [newAlert, ...prev]);
-            showToast(`Alert created: ${newAlert.symbol} ${newAlert.condition} $${newAlert.targetPrice.toFixed(2)}`);
+            const condLabel = newAlert.condition === 'above' ? t.alertModal.above : t.alertModal.below;
+            showToast(`${t.terminal.toastAlertCreated} ${newAlert.symbol} (${condLabel}) $${newAlert.targetPrice.toFixed(2)}`);
           }}
           onDeleteAlert={(id) => setAlerts((prev) => prev.filter((a) => a.id !== id))}
         />
       )}
 
-      {/* Minimal Footer */}
-      <footer className="mt-auto border-t border-zinc-800/60 bg-[#09090b] py-3 text-xs text-zinc-500">
+      {/* Minimal Commercial Footer */}
+      <footer className="mt-auto border-t border-zinc-200 dark:border-zinc-800/60 bg-white dark:bg-[#09090b] py-3.5 text-xs text-zinc-500 transition-colors">
         <div className="max-w-[1600px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-[11px]">
           <div className="flex items-center gap-2">
-            <span className="text-zinc-300 font-medium">PulseTrade</span>
-            <span>• Innovation &amp; Entrepreneurship</span>
+            <span className="text-zinc-900 dark:text-zinc-300 font-medium">
+              {t.common.brand}
+            </span>
+            <span>• {t.terminal.footerTag}</span>
           </div>
-          <div className="flex items-center gap-3">
-            <button onClick={() => setViewMode('landing')} className="hover:text-zinc-300 transition">
-              Home
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setViewMode('landing')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+            >
+              {t.common.home}
             </button>
-            <button onClick={() => setActiveTab('proposal')} className="hover:text-zinc-300 transition">
-              Company
+            <button
+              type="button"
+              onClick={() => setActiveTab('terminal')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+            >
+              {t.terminal.footerMarkets}
             </button>
-            <button onClick={() => setActiveTab('pricing')} className="hover:text-zinc-300 transition">
-              Billing &amp; BMC
+            <button
+              type="button"
+              onClick={() => setActiveTab('pricing')}
+              className="hover:text-zinc-900 dark:hover:text-zinc-300 transition cursor-pointer"
+            >
+              {t.terminal.footerPlans}
             </button>
-            <span className="font-mono text-zinc-400">v2.3 Production</span>
+            <span className="font-mono text-zinc-400 dark:text-zinc-500">© 2026 PulseTrade</span>
           </div>
         </div>
       </footer>

@@ -1,201 +1,282 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { StockData } from '../data/stocks';
-import { RefreshCw, Send } from 'lucide-react';
+import {
+  Cpu,
+  TrendingUp,
+  AlertTriangle,
+  Target,
+  Send,
+  RefreshCw,
+  CheckCircle2,
+  ShieldAlert,
+} from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
+import { getLocalizedBaselineInsight, translateSentiment } from '../lib/i18n';
 
 interface AiAnalystProps {
   stock: StockData;
 }
 
-export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [isReplying, setIsReplying] = useState(false);
-  const [activeTab, setActiveTab] = useState<'insight' | 'technical' | 'chat'>('insight');
-  const [userQuery, setUserQuery] = useState('');
-  const [customInsight, setCustomInsight] = useState<StockData['aiInsight'] | null>(null);
-  const [provider, setProvider] = useState<'gemini-2.5-flash' | 'live-quant-engine'>('live-quant-engine');
-  const [chatLog, setChatLog] = useState<{ role: 'user' | 'ai'; text: string; time: string }[]>([
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export default function AiAnalyst({ stock }: AiAnalystProps) {
+  const { lang, t } = usePreferences();
+
+  const [tab, setTab] = useState<'thesis' | 'targets' | 'copilot'>('thesis');
+  const [insight, setInsight] = useState<StockData['aiInsight']>(() =>
+    getLocalizedBaselineInsight(stock, lang)
+  );
+  const [provider, setProvider] = useState<'quant' | 'gemini'>('quant');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
     {
-      role: 'ai',
-      text: `Market brief active for ${stock.symbol} (${stock.name}) at $${stock.price.toFixed(2)}. Ask any question regarding valuation multiples, catalyst events, or downside risks.`,
-      time: 'Now'
-    }
+      role: 'assistant',
+      text: `${t.ai.greetingPrefix} ${stock.name} (${stock.symbol}). ${t.ai.greetingSuffix}`,
+    },
   ]);
+  const [question, setQuestion] = useState('');
+  const [isAsking, setIsAsking] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const insight = customInsight ?? stock.aiInsight;
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/ai-insight', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'analyze', stock, lang }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.insight) {
+          setInsight(data.insight);
+          setProvider(data.provider === 'gemini' ? 'gemini' : 'quant');
+        }
+      } catch {
+        // Keep baseline localized insight gracefully
+      }
+    })();
 
-  const handleGenerateFresh = async () => {
-    setIsGenerating(true);
+    return () => {
+      cancelled = true;
+    };
+    // Mount-only fetch because parent keys on symbol + lang
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isAsking]);
+
+  const handleRefreshAnalysis = async () => {
+    setIsRefreshing(true);
     try {
       const res = await fetch('/api/ai-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'analysis', stock }),
+        body: JSON.stringify({ mode: 'analyze', stock, lang }),
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.insight) setCustomInsight(data.insight);
-        if (data.provider) setProvider(data.provider);
+        if (data.insight) {
+          setInsight(data.insight);
+          setProvider(data.provider === 'gemini' ? 'gemini' : 'quant');
+        }
       }
     } catch {
-      // Keep current insight
+      // ignore error
     } finally {
-      setIsGenerating(false);
+      setIsRefreshing(false);
     }
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userQuery.trim() || isReplying) return;
+  const handleSendQuestion = async (promptText?: string) => {
+    const q = (promptText ?? question).trim();
+    if (!q || isAsking) return;
 
-    const query = userQuery.trim();
-    setChatLog((prev) => [...prev, { role: 'user', text: query, time: 'Now' }]);
-    setUserQuery('');
-    setIsReplying(true);
+    setMessages((prev) => [...prev, { role: 'user', text: q }]);
+    if (!promptText) setQuestion('');
+    setIsAsking(true);
 
     try {
       const res = await fetch('/api/ai-insight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'chat', stock, question: query }),
+        body: JSON.stringify({ mode: 'chat', stock, question: q, lang }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.provider) setProvider(data.provider);
-        setChatLog((prev) => [
-          ...prev,
-          { role: 'ai', text: data.reply || 'Unable to synthesize response.', time: 'Now' }
-        ]);
+      if (!res.ok) {
+        setMessages((prev) => [...prev, { role: 'assistant', text: t.ai.unableReply }]);
+        return;
       }
-    } catch {
-      setChatLog((prev) => [
+      const data = await res.json();
+      setMessages((prev) => [
         ...prev,
-        { role: 'ai', text: 'Connection interrupted. Please try again.', time: 'Now' }
+        { role: 'assistant', text: data.reply || t.ai.unableReply },
       ]);
+    } catch {
+      setMessages((prev) => [...prev, { role: 'assistant', text: t.ai.connInterrupted }]);
     } finally {
-      setIsReplying(false);
+      setIsAsking(false);
     }
   };
+
+  const sentimentColor =
+    insight.sentiment === 'Bullish'
+      ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60'
+      : insight.sentiment === 'Bearish'
+        ? 'text-rose-700 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/60'
+        : 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800/60';
+
+  const sentimentBarColor =
+    insight.sentiment === 'Bullish'
+      ? 'bg-emerald-500'
+      : insight.sentiment === 'Bearish'
+        ? 'bg-rose-500'
+        : 'bg-amber-500';
 
   return (
-    <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-5 flex flex-col h-full">
+    <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl flex flex-col h-full overflow-hidden transition-colors shadow-xs dark:shadow-none">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 mb-3 border-b border-zinc-800/60">
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="font-semibold text-white text-xs tracking-tight">Market Intelligence</h3>
-            <span className="text-[10px] text-zinc-400 font-mono">
-              / {stock.symbol}
-            </span>
+      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center shrink-0">
+            <Cpu className="w-3.5 h-3.5 text-zinc-700 dark:text-zinc-300" />
           </div>
-          <span className="text-[11px] text-zinc-400 font-mono">
-            {provider === 'gemini-2.5-flash' ? 'Google Gemini Live LLM' : 'Live Quantitative Synthesis'}
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+              {t.ai.title}
+            </div>
+            <div className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
+              {provider === 'gemini' ? t.ai.geminiProvider : t.ai.quantProvider}
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRefreshAnalysis}
+          disabled={isRefreshing}
+          title={t.ai.refreshTitle}
+          className="p-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+
+      {/* Sentiment Strip */}
+      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/70 bg-zinc-50/70 dark:bg-zinc-900/40 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+            {t.ai.sentimentPosture}
           </span>
-        </div>
-
-        <button
-          onClick={handleGenerateFresh}
-          disabled={isGenerating}
-          className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition disabled:opacity-50"
-          title="Refresh analysis from live API"
-        >
-          <RefreshCw size={11} className={isGenerating ? 'animate-spin' : ''} />
-          <span>{isGenerating ? 'Computing' : 'Refresh'}</span>
-        </button>
-      </div>
-
-      {/* Clean Sentiment Bar */}
-      <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-lg p-3 mb-3 flex items-center justify-between">
-        <div>
-          <span className="text-[10px] text-zinc-400 uppercase font-mono block">Sentiment Posture</span>
-          <div className="flex items-center gap-2 mt-0.5">
-            <span
-              className={`font-mono text-xs font-semibold ${
-                insight.sentiment === 'Bullish'
-                  ? 'text-emerald-400'
-                  : insight.sentiment === 'Bearish'
-                  ? 'text-rose-400'
-                  : 'text-zinc-300'
-              }`}
-            >
-              {insight.sentiment}
+          <div className="flex items-center gap-2">
+            <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${sentimentColor}`}>
+              {translateSentiment(insight.sentiment, lang)}
             </span>
-            <span className="text-zinc-600">•</span>
-            <span className="text-[11px] text-zinc-400 font-mono">
-              {insight.sentimentScore}% Confidence
+            <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+              {insight.sentimentScore}/100
             </span>
           </div>
         </div>
-
-        <div className="w-20">
-          <div className="w-full bg-zinc-800 h-1 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                insight.sentimentScore > 70 ? 'bg-emerald-400' : insight.sentimentScore < 45 ? 'bg-rose-400' : 'bg-zinc-400'
-              }`}
-              style={{ width: `${insight.sentimentScore}%` }}
-            />
-          </div>
+        <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all duration-500 ${sentimentBarColor}`}
+            style={{ width: `${Math.min(100, Math.max(0, insight.sentimentScore))}%` }}
+          />
         </div>
       </div>
 
-      {/* View Tabs */}
-      <div className="flex bg-zinc-900 border border-zinc-800/80 p-0.5 rounded-lg text-xs mb-3">
-        <button
-          onClick={() => setActiveTab('insight')}
-          className={`flex-1 py-1 rounded text-[11px] transition ${
-            activeTab === 'insight' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          Thesis
-        </button>
-        <button
-          onClick={() => setActiveTab('technical')}
-          className={`flex-1 py-1 rounded text-[11px] transition ${
-            activeTab === 'technical' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          Price Targets
-        </button>
-        <button
-          onClick={() => setActiveTab('chat')}
-          className={`flex-1 py-1 rounded text-[11px] transition ${
-            activeTab === 'chat' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
-          }`}
-        >
-          Copilot
-        </button>
+      {/* Sub-Tabs */}
+      <div className="px-4 pt-3">
+        <div className="grid grid-cols-3 gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800/70">
+          <button
+            type="button"
+            onClick={() => setTab('thesis')}
+            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              tab === 'thesis'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+            }`}
+          >
+            {t.ai.tabThesis}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('targets')}
+            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              tab === 'targets'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+            }`}
+          >
+            {t.ai.tabTargets}
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('copilot')}
+            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+              tab === 'copilot'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+            }`}
+          >
+            {t.ai.tabCopilot}
+          </button>
+        </div>
       </div>
 
-      {/* Tab Content */}
-      <div className="flex-1 overflow-y-auto space-y-3 text-xs pr-1 max-h-[360px]">
-        {activeTab === 'insight' && (
-          <div className="space-y-3 animate-fadeIn">
-            <div className="p-3 rounded-lg bg-zinc-900/40 border border-zinc-800/60 text-zinc-300 leading-relaxed text-[11px]">
-              <span className="text-zinc-200 font-medium block mb-1">Executive Summary</span>
-              <p>{insight.summary}</p>
+      {/* Content */}
+      <div className="flex-1 p-4 overflow-y-auto flex flex-col">
+        {tab === 'thesis' && (
+          <div className="space-y-4 text-xs">
+            <div>
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-1.5 flex items-center gap-1.5">
+                <TrendingUp className="w-3.5 h-3.5" />
+                {t.ai.execSummary}
+              </h4>
+              <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                {insight.summary}
+              </p>
             </div>
 
             <div>
-              <span className="text-zinc-300 font-medium block mb-1 text-[11px]">Growth Catalysts</span>
-              <ul className="space-y-1 text-[11px]">
-                {insight.catalysts.map((cat, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-zinc-400 bg-zinc-900/30 p-2 rounded border border-zinc-800/40">
-                    <span className="text-emerald-400 font-bold">•</span>
-                    <span>{cat}</span>
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1.5 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {t.ai.growthCatalysts}
+              </h4>
+              <ul className="space-y-1.5">
+                {insight.catalysts.map((c, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 text-zinc-700 dark:text-zinc-300 leading-relaxed"
+                  >
+                    <span className="mt-1.5 w-1 h-1 rounded-full bg-emerald-500 shrink-0" />
+                    <span>{c}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
             <div>
-              <span className="text-zinc-300 font-medium block mb-1 text-[11px]">Downside Risks</span>
-              <ul className="space-y-1 text-[11px]">
-                {insight.risks.map((risk, idx) => (
-                  <li key={idx} className="flex items-start gap-2 text-zinc-400 bg-zinc-900/30 p-2 rounded border border-zinc-800/40">
-                    <span className="text-rose-400 font-bold">•</span>
-                    <span>{risk}</span>
+              <h4 className="text-[11px] font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-1.5 flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                {t.ai.downsideRisks}
+              </h4>
+              <ul className="space-y-1.5">
+                {insight.risks.map((r, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 text-zinc-700 dark:text-zinc-300 leading-relaxed"
+                  >
+                    <span className="mt-1.5 w-1 h-1 rounded-full bg-rose-500 shrink-0" />
+                    <span>{r}</span>
                   </li>
                 ))}
               </ul>
@@ -203,91 +284,118 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
           </div>
         )}
 
-        {activeTab === 'technical' && (
-          <div className="space-y-3 animate-fadeIn">
-            <div className="p-3 bg-zinc-900/50 border border-zinc-800/60 rounded-lg">
-              <span className="text-zinc-400 block text-[10px] uppercase font-mono mb-0.5">12M Target Price</span>
-              <div className="flex items-baseline gap-2">
-                <span className="text-xl font-bold font-mono text-white">
-                  ${insight.technicalLevels.targetPrice.toFixed(2)}
-                </span>
-                <span className="text-xs text-emerald-400 font-mono font-medium">
-                  ({insight.technicalLevels.targetPrice >= stock.price ? '+' : ''}
-                  {(((insight.technicalLevels.targetPrice - stock.price) / stock.price) * 100).toFixed(1)}%)
-                </span>
+        {tab === 'targets' && (
+          <div className="space-y-3 text-xs">
+            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+                <Target className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>{t.ai.target12m}</span>
+              </div>
+              <span className="font-mono text-sm font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                ${insight.technicalLevels.targetPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  {t.ai.support}
+                </div>
+                <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  ${insight.technicalLevels.support.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mb-1">
+                  {t.ai.resistance}
+                </div>
+                <div className="font-mono text-sm font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                  ${insight.technicalLevels.resistance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 bg-zinc-900/40 border border-zinc-800/50 rounded-lg">
-                <span className="text-zinc-400 block text-[10px] uppercase font-mono">Support</span>
-                <span className="font-mono text-xs font-semibold text-zinc-200">
-                  ${insight.technicalLevels.support.toFixed(2)}
-                </span>
-              </div>
-
-              <div className="p-2.5 bg-zinc-900/40 border border-zinc-800/50 rounded-lg">
-                <span className="text-zinc-400 block text-[10px] uppercase font-mono">Resistance</span>
-                <span className="font-mono text-xs font-semibold text-zinc-200">
-                  ${insight.technicalLevels.resistance.toFixed(2)}
-                </span>
-              </div>
+            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                {t.ai.confidence}
+              </span>
+              <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                {insight.sentimentScore}%
+              </span>
             </div>
           </div>
         )}
 
-        {activeTab === 'chat' && (
-          <div className="flex flex-col h-full space-y-2">
-            <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-              {chatLog.map((c, i) => (
-                <div
-                  key={i}
-                  className={`p-2.5 rounded-lg text-[11px] leading-relaxed ${
-                    c.role === 'user'
-                      ? 'bg-zinc-800/80 text-zinc-200 ml-4 border border-zinc-700/50'
-                      : 'bg-zinc-900/60 text-zinc-400 mr-2 border border-zinc-800/50'
-                  }`}
-                >
-                  <div className="flex justify-between text-[10px] text-zinc-500 font-mono mb-1">
-                    <span>{c.role === 'user' ? 'You' : 'Intelligence Agent'}</span>
-                    <span>{c.time}</span>
-                  </div>
-                  <p>{c.text}</p>
-                </div>
-              ))}
-              {isReplying && (
-                <div className="p-2 text-[11px] text-zinc-500 font-mono">
-                  Synthesizing live response...
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap gap-1 pt-1">
-              {['Valuation analysis', 'Target price', 'Key risks'].map((prompt) => (
+        {tab === 'copilot' && (
+          <div className="flex flex-col flex-1 min-h-[260px]">
+            {/* Suggested Quick Prompts */}
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {[t.ai.prompt1, t.ai.prompt2, t.ai.prompt3].map((p) => (
                 <button
-                  key={prompt}
-                  onClick={() => setUserQuery(prompt)}
-                  className="text-[10px] bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-200 px-2 py-0.5 rounded border border-zinc-800 transition font-mono"
+                  key={p}
+                  type="button"
+                  onClick={() => handleSendQuestion(p)}
+                  disabled={isAsking}
+                  className="px-2 py-1 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-[11px] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer disabled:opacity-50"
                 >
-                  {prompt}
+                  {p}
                 </button>
               ))}
             </div>
 
-            <form onSubmit={handleSendChat} className="flex gap-1.5 pt-1">
+            {/* Chat History */}
+            <div className="flex-1 space-y-2.5 overflow-y-auto pr-1 mb-3 max-h-56">
+              {messages.map((m, idx) => (
+                <div
+                  key={idx}
+                  className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
+                >
+                  <span className="text-[10px] text-zinc-400 dark:text-zinc-500 mb-0.5 px-1">
+                    {m.role === 'user' ? t.ai.you : t.ai.agent}
+                  </span>
+                  <div
+                    className={`max-w-[92%] rounded-lg px-3 py-2 text-xs leading-relaxed ${
+                      m.role === 'user'
+                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
+                        : 'bg-zinc-100 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border border-zinc-200 dark:border-zinc-800'
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                </div>
+              ))}
+
+              {isAsking && (
+                <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 px-1">
+                  {t.ai.synthesizing}
+                </div>
+              )}
+              <div ref={chatEndRef} />
+            </div>
+
+            {/* Input Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSendQuestion();
+              }}
+              className="flex items-center gap-1.5 mt-auto"
+            >
               <input
                 type="text"
-                placeholder={`Ask about ${stock.symbol}...`}
-                value={userQuery}
-                onChange={(e) => setUserQuery(e.target.value)}
-                className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-zinc-600 font-sans"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+                placeholder={`${t.ai.askPlaceholder} ${stock.symbol}...`}
+                className="flex-1 h-8 px-2.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
               />
               <button
                 type="submit"
-                disabled={isReplying}
-                className="bg-zinc-100 hover:bg-white text-zinc-900 p-1.5 rounded-lg transition disabled:opacity-50"
+                disabled={!question.trim() || isAsking}
+                className="h-8 px-2.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white disabled:opacity-40 flex items-center justify-center transition-colors cursor-pointer"
               >
-                <Send size={13} />
+                <Send className="w-3.5 h-3.5" />
               </button>
             </form>
           </div>
@@ -295,4 +403,4 @@ export const AiAnalyst: React.FC<AiAnalystProps> = ({ stock }) => {
       </div>
     </div>
   );
-};
+}

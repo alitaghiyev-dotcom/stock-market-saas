@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { StockData } from '../data/stocks';
 import { X, Bell, Trash2, CheckCircle2 } from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
 
 export interface PriceAlert {
   id: string;
@@ -23,7 +24,7 @@ interface AlertModalProps {
   onDeleteAlert: (id: string) => void;
 }
 
-export const AlertModal: React.FC<AlertModalProps> = ({
+export default function AlertModal({
   isOpen,
   onClose,
   stocks,
@@ -31,206 +32,212 @@ export const AlertModal: React.FC<AlertModalProps> = ({
   alerts,
   onAddAlert,
   onDeleteAlert,
-}) => {
-  const defaultSym = stocks[initialSymbol] ? initialSymbol : Object.keys(stocks)[0] || 'NVDA';
-  const [symbol, setSymbol] = useState(defaultSym);
-  const [condition, setCondition] = useState<'above' | 'below'>('above');
-  const [targetInput, setTargetInput] = useState(() => {
-    const p = stocks[defaultSym]?.price || 100;
-    return (p * 1.02).toFixed(2);
-  });
+}: AlertModalProps) {
+  const { t } = usePreferences();
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const stockList = Object.values(stocks);
+  const startSym = stocks[initialSymbol] ? initialSymbol : stockList[0]?.symbol || 'NVDA';
+
+  const [symbol, setSymbol] = useState(startSym);
+  const [condition, setCondition] = useState<'above' | 'below'>('above');
+  const [targetPriceStr, setTargetPriceStr] = useState(() =>
+    ((stocks[startSym]?.price ?? 100) * 1.03).toFixed(2)
+  );
 
   if (!isOpen) return null;
 
-  const livePrice = stocks[symbol]?.price ?? 0;
-  const parsedTarget = parseFloat(targetInput);
-  const validTarget = Number.isFinite(parsedTarget) && parsedTarget > 0 ? parsedTarget : 0;
+  const selectedStock = stocks[symbol] || stockList[0];
+  const parsedTarget = parseFloat(targetPriceStr);
+  const isValid = Number.isFinite(parsedTarget) && parsedTarget > 0;
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSymbolChange = (nextSym: string) => {
+    setSymbol(nextSym);
+    const s = stocks[nextSym];
+    if (s) {
+      setTargetPriceStr(
+        (condition === 'above' ? s.price * 1.03 : s.price * 0.97).toFixed(2)
+      );
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (validTarget <= 0) return;
-
-    const alreadyTriggered =
-      livePrice > 0 &&
-      ((condition === 'above' && livePrice >= validTarget) ||
-        (condition === 'below' && livePrice <= validTarget));
+    if (!isValid || !selectedStock) return;
 
     onAddAlert({
-      id: `alert-${symbol}-${Date.now()}`,
-      symbol,
+      id: `alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      symbol: selectedStock.symbol,
       condition,
-      targetPrice: Number(validTarget.toFixed(2)),
-      triggered: alreadyTriggered,
-      createdAt: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false }),
+      targetPrice: parsedTarget,
+      triggered: false,
+      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     });
   };
 
   return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="bg-[#141417] border border-zinc-800 rounded-xl w-full max-w-md p-5 shadow-2xl animate-scaleUp"
-      >
-        <div className="flex items-center justify-between pb-3 border-b border-zinc-800/80 mb-4">
-          <div className="flex items-center gap-2">
-            <Bell size={15} className="text-zinc-300" />
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+      <div className="w-full max-w-md bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden animate-scaleUp">
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-center">
+              <Bell className="w-4 h-4 text-zinc-700 dark:text-zinc-300" />
+            </div>
             <div>
-              <h3 className="text-sm font-semibold text-white">Price Alerts</h3>
-              <span className="text-[11px] text-zinc-400 font-mono">Real-Time Threshold Triggers</span>
+              <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                {t.alertModal.title}
+              </h3>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {t.alertModal.subtitle}
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-zinc-500 hover:text-white p-1 rounded transition"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
           >
-            <X size={15} />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleCreate} className="space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="text-zinc-400 block mb-1">Asset</label>
-              <select
-                value={symbol}
-                onChange={(e) => {
-                  const newSym = e.target.value;
-                  setSymbol(newSym);
-                  const p = stocks[newSym]?.price;
-                  if (p) {
-                    setTargetInput((p * (condition === 'above' ? 1.02 : 0.98)).toFixed(2));
-                  }
-                }}
-                className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
-              >
-                {Object.values(stocks).map((s) => (
-                  <option key={s.symbol} value={s.symbol}>
-                    {s.symbol} (${s.price.toFixed(2)})
-                  </option>
-                ))}
-              </select>
-            </div>
+        {/* Create Alert Form */}
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs border-b border-zinc-200 dark:border-zinc-800">
+          <div>
+            <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+              {t.alertModal.assetLabel}
+            </label>
+            <select
+              value={symbol}
+              onChange={(e) => handleSymbolChange(e.target.value)}
+              className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
+            >
+              {stockList.map((s) => (
+                <option key={s.symbol} value={s.symbol}>
+                  {s.symbol} — ${s.price.toFixed(2)}
+                </option>
+              ))}
+            </select>
+          </div>
 
+          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="text-zinc-400 block mb-1">Condition</label>
-              <div className="flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5">
+              <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
+                {t.alertModal.conditionLabel}
+              </label>
+              <div className="grid grid-cols-2 gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800">
                 <button
                   type="button"
-                  onClick={() => {
-                    setCondition('above');
-                    if (livePrice > 0) setTargetInput((livePrice * 1.02).toFixed(2));
-                  }}
-                  className={`flex-1 py-1.5 rounded text-[11px] font-medium transition ${
-                    condition === 'above' ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-400 hover:text-zinc-200'
+                  onClick={() => setCondition('above')}
+                  className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    condition === 'above'
+                      ? 'bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
-                  Above
+                  {t.alertModal.above}
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setCondition('below');
-                    if (livePrice > 0) setTargetInput((livePrice * 0.98).toFixed(2));
-                  }}
-                  className={`flex-1 py-1.5 rounded text-[11px] font-medium transition ${
-                    condition === 'below' ? 'bg-zinc-800 text-rose-400' : 'text-zinc-400 hover:text-zinc-200'
+                  onClick={() => setCondition('below')}
+                  className={`py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    condition === 'below'
+                      ? 'bg-white dark:bg-zinc-800 text-rose-600 dark:text-rose-400 shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400'
                   }`}
                 >
-                  Below
+                  {t.alertModal.below}
                 </button>
               </div>
             </div>
-          </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-zinc-400">Target Price ($ USD)</label>
-              {livePrice > 0 && (
-                <span className="text-[10px] font-mono text-zinc-500">
-                  Live: ${livePrice.toFixed(2)}
-                </span>
-              )}
-            </div>
-            <div className="flex gap-2">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                  {t.alertModal.targetPriceLabel}
+                </label>
+                {selectedStock && (
+                  <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500">
+                    {t.alertModal.liveLabel} ${selectedStock.price.toFixed(2)}
+                  </span>
+                )}
+              </div>
               <input
                 type="number"
-                min="0.01"
                 step="any"
-                value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
-                className="flex-1 bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-xs text-white font-mono focus:outline-none focus:border-zinc-600"
+                min="0.01"
+                value={targetPriceStr}
+                onChange={(e) => setTargetPriceStr(e.target.value)}
                 required
+                className="w-full h-9 px-3 rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600"
               />
-              <button
-                type="submit"
-                disabled={validTarget <= 0}
-                className="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-medium transition disabled:opacity-40 whitespace-nowrap"
-              >
-                Create Alert
-              </button>
             </div>
           </div>
+
+          <button
+            type="submit"
+            disabled={!isValid}
+            className="w-full py-2.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white font-semibold disabled:opacity-40 transition-colors cursor-pointer"
+          >
+            {t.alertModal.createBtn}
+          </button>
         </form>
 
         {/* Active Alerts List */}
-        <div className="mt-4 pt-3 border-t border-zinc-800/80 space-y-2">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-zinc-400 font-mono uppercase">Configured Alerts ({alerts.length})</span>
+        <div className="p-5 max-h-60 overflow-y-auto space-y-2.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            {t.alertModal.configuredAlerts} ({alerts.length})
           </div>
 
-          <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
-            {alerts.length === 0 ? (
-              <p className="text-center py-4 text-xs text-zinc-500">
-                No active price alerts yet.
-              </p>
-            ) : (
-              alerts.map((al) => (
+          {alerts.length === 0 ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 py-3 text-center">
+              {t.alertModal.empty}
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {alerts.map((al) => (
                 <div
                   key={al.id}
-                  className="flex items-center justify-between p-2.5 rounded-lg bg-zinc-900/60 border border-zinc-800/60 text-xs"
+                  className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono font-semibold text-white">{al.symbol}</span>
-                    <span className={`font-mono text-[11px] ${al.condition === 'above' ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {al.condition === 'above' ? '≥' : '≤'} ${al.targetPrice.toFixed(2)}
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                      {al.symbol}
+                    </span>
+                    <span
+                      className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                        al.condition === 'above'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
+                          : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-400'
+                      }`}
+                    >
+                      {al.condition === 'above' ? t.alertModal.above : t.alertModal.below}
+                    </span>
+                    <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
+                      ${al.targetPrice.toFixed(2)}
                     </span>
                     {al.triggered && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                        <CheckCircle2 size={10} />
-                        Triggered
+                      <span className="inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                        <CheckCircle2 className="w-3 h-3" />
+                        {t.alertModal.triggered}
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <span className="text-[10px] font-mono text-zinc-500">{al.createdAt}</span>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteAlert(al.id)}
-                      className="text-zinc-500 hover:text-rose-400 transition"
-                      title="Delete alert"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAlert(al.id)}
+                    title={t.alertModal.deleteTitle}
+                    className="p-1 text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              ))
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
-};
+}

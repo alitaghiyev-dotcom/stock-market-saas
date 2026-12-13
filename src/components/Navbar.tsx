@@ -1,20 +1,36 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, User, Layers, PieChart, Sparkles, Newspaper, Tag, BookOpen, LogOut } from 'lucide-react';
+import {
+  Activity,
+  Search,
+  Briefcase,
+  Cpu,
+  Newspaper,
+  CreditCard,
+  Loader2,
+  ArrowUpRight,
+  LogOut,
+  Home,
+  Sun,
+  Moon,
+} from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
+
+export type WorkspaceTab = 'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing';
 
 interface SearchResult {
   symbol: string;
-  name: string;
+  shortname: string;
   exchange: string;
-  type: string;
+  quoteType: string;
 }
 
 interface NavbarProps {
-  activeTab: 'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing' | 'proposal';
-  setActiveTab: (tab: 'terminal' | 'portfolio' | 'ai' | 'news' | 'pricing' | 'proposal') => void;
+  activeTab: WorkspaceTab;
+  setActiveTab: (tab: WorkspaceTab) => void;
   searchQuery: string;
-  setSearchQuery: (q: string) => void;
+  setSearchQuery: (query: string) => void;
   onSelectGlobalSymbol?: (symbol: string) => void;
   openPortfolioModal: () => void;
   openAuthModal: () => void;
@@ -25,7 +41,7 @@ interface NavbarProps {
   isSignedIn?: boolean;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({
+export default function Navbar({
   activeTab,
   setActiveTab,
   searchQuery,
@@ -35,55 +51,31 @@ export const Navbar: React.FC<NavbarProps> = ({
   openAuthModal,
   onGoHome,
   onSignOut,
-  userDisplayName,
-  userInitials,
-  isSignedIn = true
-}) => {
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  userDisplayName = 'Sign In',
+  userInitials = 'PT',
+  isSignedIn = false,
+}: NavbarProps) {
+  const { lang, setLang, theme, toggleTheme, t } = usePreferences();
+
+  const [globalResults, setGlobalResults] = useState<SearchResult[]>([]);
+  const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
-  const [isSearching, setIsSearching] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
 
-  const tabs = [
-    { id: 'terminal', label: 'Terminal', icon: Layers },
-    { id: 'portfolio', label: 'Portfolio', icon: PieChart },
-    { id: 'ai', label: 'AI Copilot', icon: Sparkles },
-    { id: 'news', label: 'News Wire', icon: Newspaper },
-    { id: 'pricing', label: 'Billing & Plans', icon: Tag },
-    { id: 'proposal', label: 'Company', icon: BookOpen }
-  ] as const;
+  const navItems: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'terminal', label: t.navbar.tabTerminal, icon: Activity },
+    { id: 'portfolio', label: t.navbar.tabPortfolio, icon: Briefcase },
+    { id: 'ai', label: t.navbar.tabAi, icon: Cpu },
+    { id: 'news', label: t.navbar.tabNews, icon: Newspaper },
+    { id: 'pricing', label: t.navbar.tabPricing, icon: CreditCard },
+  ];
 
   useEffect(() => {
-    const q = searchQuery.trim();
-    if (q.length < 2) {
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
-        if (!cancelled && res.ok) {
-          const data = await res.json();
-          setSearchResults(data.results || []);
-        }
-      } catch {
-        if (!cancelled) setSearchResults([]);
-      } finally {
-        if (!cancelled) setIsSearching(false);
-      }
-    }, 300);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [searchQuery]);
-
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
         setShowDropdown(false);
       }
     };
@@ -91,168 +83,282 @@ export const Navbar: React.FC<NavbarProps> = ({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  return (
-    <header className="sticky top-0 z-50 bg-[#09090b]/95 backdrop-blur-md border-b border-zinc-800/80">
-      {/* Main Top Header */}
-      <div className="max-w-[1600px] mx-auto px-3 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
-        {/* Brand Logo */}
-        <div className="flex items-center gap-4 sm:gap-8">
-          <div
-            onClick={() => (onGoHome ? onGoHome() : setActiveTab('terminal'))}
-            className="flex items-center gap-2 cursor-pointer select-none"
-            title="Back to Home"
-          >
-            <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-md sm:rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-900 font-black text-xs sm:text-sm tracking-tighter">
-              P
-            </div>
-            <div className="flex items-baseline gap-1">
-              <span className="font-semibold text-zinc-100 text-xs sm:text-sm tracking-tight">
-                PulseTrade
-              </span>
-              <span className="hidden sm:inline text-[10px] text-zinc-500 font-mono">
-                / Terminal
-              </span>
-            </div>
-          </div>
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      Promise.resolve().then(() => {
+        setGlobalResults([]);
+        setIsSearchingGlobal(false);
+      });
+      return;
+    }
 
-          {/* Desktop Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-xs rounded-md transition-all ${
-                  activeTab === tab.id
-                    ? 'text-white bg-zinc-800/80 font-medium'
-                    : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/60 font-normal'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsSearchingGlobal(true);
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!cancelled) {
+          setGlobalResults(data.results || []);
+        }
+      } catch {
+        if (!cancelled) {
+          setGlobalResults([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsSearchingGlobal(false);
+        }
+      }
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const handleSelectResult = (symbol: string) => {
+    setShowDropdown(false);
+    setSearchQuery('');
+    if (onSelectGlobalSymbol) {
+      onSelectGlobalSymbol(symbol);
+    }
+  };
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-zinc-200 dark:border-zinc-800/80 bg-white/90 dark:bg-[#09090b]/95 backdrop-blur-md transition-colors">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Left: Brand Logo + Home link */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (onGoHome) {
+                onGoHome();
+              } else {
+                setActiveTab('terminal');
+              }
+            }}
+            className="flex items-center gap-2 text-left group cursor-pointer"
+            title={t.common.backToHome}
+          >
+            <div className="w-7 h-7 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center font-bold text-xs tracking-tight transition-transform group-hover:scale-105">
+              PT
+            </div>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+                {t.common.brand}
+              </span>
+              <span className="hidden xl:inline text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+                {t.common.terminalSuffix}
+              </span>
+            </div>
+          </button>
+
+          {onGoHome && (
+            <button
+              type="button"
+              onClick={onGoHome}
+              title={t.common.backToHome}
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
+            >
+              <Home className="w-3 h-3" />
+              <span className="hidden lg:inline">{t.common.home}</span>
+            </button>
+          )}
         </div>
 
-        {/* Right Actions */}
-        <div className="flex items-center gap-1.5 sm:gap-3">
-          {/* Global Live Search Input */}
-          <div className="relative w-32 xs:w-40 sm:w-56" ref={dropdownRef}>
-            <Search className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 w-3 sm:w-3.5 h-3 sm:h-3.5 text-zinc-500" />
+        {/* Center Desktop Navigation Tabs */}
+        <nav className="hidden lg:flex items-center gap-1 bg-zinc-100 dark:bg-zinc-900/80 p-1 rounded-lg border border-zinc-200 dark:border-zinc-800/80">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Right Controls: Search, Theme, Language, Trade, User */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Global Stock Search */}
+          <div ref={searchContainerRef} className="relative w-32 sm:w-48 md:w-56">
+            <Search className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search any ticker..."
               value={searchQuery}
               onFocus={() => setShowDropdown(true)}
               onChange={(e) => {
-                const val = e.target.value;
-                setSearchQuery(val);
-                if (val.trim().length < 2) {
-                  setSearchResults([]);
-                }
+                setSearchQuery(e.target.value);
                 setShowDropdown(true);
               }}
-              className="w-full bg-zinc-900/70 border border-zinc-800 rounded-lg pl-6 sm:pl-8 pr-2 sm:pr-3 py-1 text-[11px] sm:text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-zinc-600 font-mono transition"
+              placeholder={t.navbar.searchPlaceholder}
+              className="w-full h-8 pl-8 pr-2.5 rounded-md bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-600 transition-colors"
             />
 
-            {showDropdown && searchQuery.trim().length >= 2 && (
-              <div className="absolute right-0 sm:left-0 mt-1.5 w-[min(18rem,calc(100vw-1.5rem))] bg-[#141417] border border-zinc-800 rounded-xl shadow-2xl overflow-hidden z-50">
-                <div className="px-3 py-1.5 border-b border-zinc-800/80 flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                  <span>GLOBAL MARKET SEARCH</span>
-                  <span>{isSearching ? 'Searching...' : `${searchResults.length} found`}</span>
-                </div>
-                <div className="max-h-60 overflow-y-auto divide-y divide-zinc-800/40">
-                  {searchResults.map((item) => (
-                    <button
-                      key={item.symbol}
-                      type="button"
-                      onClick={() => {
-                        onSelectGlobalSymbol?.(item.symbol);
-                        setSearchQuery('');
-                        setShowDropdown(false);
-                        setActiveTab('terminal');
-                      }}
-                      className="w-full text-left px-3 py-2 hover:bg-zinc-800/60 transition flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <span className="font-mono font-semibold text-xs text-white block">
-                          {item.symbol}
-                        </span>
-                        <span className="text-[11px] text-zinc-400 truncate block">
-                          {item.name}
-                        </span>
-                      </div>
-                      <span className="text-[10px] font-mono text-zinc-500 flex-shrink-0">
-                        {item.exchange}
-                      </span>
-                    </button>
-                  ))}
-                  {!isSearching && searchResults.length === 0 && (
-                    <div className="px-3 py-3 text-[11px] text-zinc-500 text-center">
-                      No matching global symbols
-                    </div>
+            {showDropdown && searchQuery.trim().length > 0 && (
+              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl shadow-xl overflow-hidden z-50">
+                <div className="px-3 py-2 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-[10px] font-semibold tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-900/60">
+                  <span>{t.navbar.globalSearchTitle}</span>
+                  {isSearchingGlobal ? (
+                    <span className="flex items-center gap-1">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      {t.navbar.searching}
+                    </span>
+                  ) : (
+                    <span>
+                      {globalResults.length} {t.navbar.foundSuffix}
+                    </span>
                   )}
                 </div>
+
+                {globalResults.length === 0 && !isSearchingGlobal ? (
+                  <div className="px-4 py-5 text-center text-xs text-zinc-500 dark:text-zinc-400">
+                    {t.navbar.noMatches}
+                  </div>
+                ) : (
+                  <div className="max-h-72 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-900">
+                    {globalResults.map((res) => (
+                      <button
+                        key={`${res.symbol}-${res.exchange}`}
+                        type="button"
+                        onClick={() => handleSelectResult(res.symbol)}
+                        className="w-full px-3 py-2.5 text-left hover:bg-zinc-50 dark:hover:bg-zinc-900 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                              {res.symbol}
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">
+                              {res.exchange}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                            {res.shortname}
+                          </div>
+                        </div>
+                        <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400 dark:text-zinc-500 shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
 
+          {/* Language Switcher EN | TR */}
+          <div className="flex items-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 p-0.5 text-[11px] font-medium">
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                lang === 'en'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('tr')}
+              className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
+                lang === 'tr'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+            >
+              TR
+            </button>
+          </div>
+
+          {/* Theme Toggle (Sun / Moon) */}
           <button
-            onClick={openPortfolioModal}
-            className="inline-flex items-center gap-1 bg-zinc-100 hover:bg-white text-zinc-900 text-[11px] sm:text-xs font-medium px-2 sm:px-3 py-1 sm:py-1.5 rounded-md sm:rounded-lg transition active:scale-98 shadow-sm whitespace-nowrap"
+            type="button"
+            onClick={toggleTheme}
+            title={theme === 'dark' ? t.common.switchToLight : t.common.switchToDark}
+            aria-label={t.common.toggleTheme}
+            className="w-8 h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
           >
-            <span>+ Trade</span>
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
-          {/* Account Button */}
+          {/* Add Trade CTA */}
           <button
-            onClick={openAuthModal}
-            className="flex items-center gap-1.5 p-1 sm:pr-2 text-zinc-400 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
-            title={isSignedIn ? 'Account Settings' : 'Log in'}
+            type="button"
+            onClick={openPortfolioModal}
+            className="hidden sm:inline-flex items-center px-3 h-8 rounded-md text-xs font-medium bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white transition-colors cursor-pointer shrink-0"
           >
-            <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700/60 flex items-center justify-center text-[10px] text-zinc-200 font-mono font-semibold">
-              {isSignedIn && userInitials ? userInitials : <User size={12} />}
-            </div>
-            {isSignedIn && userDisplayName && (
-              <span className="hidden sm:inline text-xs text-zinc-300 font-medium">
-                {userDisplayName.split(/\s+/)[0]}
-              </span>
-            )}
+            {t.navbar.addTrade}
+          </button>
+
+          {/* Auth / Profile */}
+          <button
+            type="button"
+            onClick={openAuthModal}
+            className="flex items-center gap-2 pl-1.5 pr-2 sm:pr-2.5 h-8 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/90 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+            title={isSignedIn ? t.navbar.accountSettings : t.navbar.signIn}
+          >
+            <span className="w-5 h-5 rounded bg-zinc-900 dark:bg-zinc-200 text-white dark:text-zinc-950 text-[10px] font-bold flex items-center justify-center">
+              {userInitials}
+            </span>
+            <span className="hidden md:inline text-xs font-medium text-zinc-700 dark:text-zinc-300 max-w-[100px] truncate">
+              {isSignedIn ? userDisplayName : t.navbar.signIn}
+            </span>
           </button>
 
           {isSignedIn && onSignOut && (
             <button
               type="button"
               onClick={onSignOut}
-              className="hidden sm:inline-flex items-center justify-center p-1.5 text-zinc-500 hover:text-zinc-200 rounded-lg border border-transparent hover:border-zinc-800 transition"
-              title="Log out"
+              title={t.navbar.logOut}
+              className="hidden sm:flex items-center justify-center w-8 h-8 rounded-md border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors cursor-pointer"
             >
-              <LogOut size={13} />
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       </div>
 
-      {/* Mobile Scrollable Navigation Tabs */}
-      <div className="lg:hidden flex items-center overflow-x-auto no-scrollbar px-3 py-1.5 border-t border-zinc-800/60 bg-[#0c0c0f] gap-1.5">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] whitespace-nowrap transition-all ${
-                isActive
-                  ? 'bg-zinc-100 text-zinc-950 font-semibold shadow-xs'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900'
-              }`}
-            >
-              <Icon size={12} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Mobile & Tablet Horizontal Navigation Strip */}
+      <div className="lg:hidden border-t border-zinc-200 dark:border-zinc-800/80 px-3 py-1.5 overflow-x-auto no-scrollbar bg-zinc-50/80 dark:bg-zinc-950/60">
+        <div className="flex items-center gap-1.5 min-w-max">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-zinc-900 dark:bg-zinc-800 text-white dark:text-zinc-100'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </header>
   );
-};
+}

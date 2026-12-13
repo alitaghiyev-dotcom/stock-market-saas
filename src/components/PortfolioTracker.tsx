@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StockData } from '../data/stocks';
-import { Trash2 } from 'lucide-react';
+import { Briefcase, Plus, Trash2, ArrowUpRight, RotateCcw } from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
 
 export interface Position {
   id: string;
@@ -20,289 +21,369 @@ interface PortfolioTrackerProps {
   onResetDemo?: () => void;
 }
 
-export const PortfolioTracker: React.FC<PortfolioTrackerProps> = ({
+const ALLOCATION_COLORS = [
+  'bg-emerald-500',
+  'bg-zinc-900 dark:bg-zinc-200',
+  'bg-amber-500',
+  'bg-sky-500',
+  'bg-rose-500',
+  'bg-zinc-500',
+];
+
+export default function PortfolioTracker({
   stocks,
   positions,
   setPositions,
   onOpenTradeModal,
   onSelectStock,
-  onResetDemo
-}) => {
-  const handleDeletePosition = (id: string) => {
-    setPositions((prev) => prev.filter((p) => p.id !== id));
-  };
+  onResetDemo,
+}: PortfolioTrackerProps) {
+  const { t } = usePreferences();
 
-  const { totalValue, totalCost, totalProfit, totalProfitPercent, dailyGain, allocations } = React.useMemo(() => {
-    let value = 0;
-    let cost = 0;
-    let day = 0;
-    const allocMap: Record<string, number> = {};
+  const summary = useMemo(() => {
+    const enriched = positions.map((pos, idx) => {
+      const stock = stocks[pos.symbol];
+      const currentPrice = stock ? stock.price : pos.buyPrice;
+      const value = pos.shares * currentPrice;
+      const cost = pos.shares * pos.buyPrice;
+      const pnl = value - cost;
+      const pnlPct = cost > 0 ? (pnl / cost) * 100 : 0;
+      const dayDelta = stock ? pos.shares * stock.change : 0;
 
-    positions.forEach((pos) => {
-      const currentPrice = stocks[pos.symbol]?.price || pos.buyPrice;
-      const dayChange = stocks[pos.symbol]?.change || 0;
-      const posVal = currentPrice * pos.shares;
-      value += posVal;
-      cost += pos.buyPrice * pos.shares;
-      day += dayChange * pos.shares;
-      allocMap[pos.symbol] = (allocMap[pos.symbol] || 0) + posVal;
+      return {
+        ...pos,
+        name: stock?.name || pos.symbol,
+        currentPrice,
+        value,
+        cost,
+        pnl,
+        pnlPct,
+        dayDelta,
+        colorClass: ALLOCATION_COLORS[idx % ALLOCATION_COLORS.length],
+      };
     });
 
-    const profit = value - cost;
-    const profitPercent = cost > 0 ? (profit / cost) * 100 : 0;
-
-    const allocList = Object.entries(allocMap).map(([sym, val]) => ({
-      symbol: sym,
-      val,
-      pct: value > 0 ? (val / value) * 100 : 0
-    })).sort((a, b) => b.pct - a.pct);
+    const totalValue = enriched.reduce((sum, item) => sum + item.value, 0);
+    const totalCost = enriched.reduce((sum, item) => sum + item.cost, 0);
+    const dailyChange = enriched.reduce((sum, item) => sum + item.dayDelta, 0);
+    const totalPnl = totalValue - totalCost;
+    const totalRoi = totalCost > 0 ? (totalPnl / totalCost) * 100 : 0;
 
     return {
-      totalValue: value,
-      totalCost: cost,
-      totalProfit: profit,
-      totalProfitPercent: profitPercent,
-      dailyGain: day,
-      allocations: allocList
+      enriched,
+      totalValue,
+      totalCost,
+      totalPnl,
+      totalRoi,
+      dailyChange,
     };
   }, [positions, stocks]);
 
-  const barColors = ['bg-zinc-200', 'bg-zinc-400', 'bg-zinc-600', 'bg-zinc-700', 'bg-zinc-800'];
+  const handleRemove = (id: string) => {
+    setPositions((prev) => prev.filter((p) => p.id !== id));
+  };
 
   return (
-    <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-4 sm:p-6 space-y-4 sm:space-y-6">
-      {/* Portfolio Overview Cards - Mobile Responsive 2-col / 4-col */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-        <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-xl p-3 sm:p-4">
-          <span className="text-zinc-400 text-[11px] sm:text-xs block mb-1">Portfolio Valuation</span>
-          <div className="text-lg sm:text-2xl font-bold text-white font-mono">
-            ${totalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-          <span className="text-[10px] text-zinc-500 font-mono block mt-0.5">
-            Cost basis: ${totalCost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+    <div className="space-y-4 sm:space-y-6 animate-fadeIn">
+      {/* Top 4 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 transition-colors shadow-xs dark:shadow-none">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            {t.portfolio.valuation}
           </span>
+          <div className="text-xl sm:text-2xl font-mono font-semibold text-zinc-900 dark:text-white mt-1.5 tabular-nums">
+            ${summary.totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </div>
+          <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+            {t.portfolio.costBasis}{' '}
+            ${summary.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </div>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-xl p-3 sm:p-4">
-          <span className="text-zinc-400 text-[11px] sm:text-xs block mb-1">Unrealized P&amp;L</span>
+        <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 transition-colors shadow-xs dark:shadow-none">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            {t.portfolio.unrealizedPnl}
+          </span>
           <div
-            className={`text-lg sm:text-2xl font-bold font-mono ${
-              totalProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            className={`text-xl sm:text-2xl font-mono font-semibold mt-1.5 tabular-nums ${
+              summary.totalPnl >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
-            {totalProfit >= 0 ? `+$${totalProfit.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : `-$${Math.abs(totalProfit).toLocaleString('en-US', { minimumFractionDigits: 2 })}`}
+            {summary.totalPnl >= 0 ? '+' : '-'}$
+            {Math.abs(summary.totalPnl).toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
           </div>
-          <span className="text-[10px] font-mono mt-0.5 text-zinc-500 block">
-            {totalProfitPercent >= 0 ? `+${totalProfitPercent.toFixed(2)}%` : `${totalProfitPercent.toFixed(2)}%`} ROI
-          </span>
+          <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+            {t.portfolio.roi}: {summary.totalRoi >= 0 ? '+' : ''}
+            {summary.totalRoi.toFixed(2)}%
+          </div>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-800/60 rounded-xl p-3 sm:p-4">
-          <span className="text-zinc-400 text-[11px] sm:text-xs block mb-1">Daily Fluctuation</span>
+        <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 transition-colors shadow-xs dark:shadow-none">
+          <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+            {t.portfolio.dailyFluctuation}
+          </span>
           <div
-            className={`text-lg sm:text-2xl font-bold font-mono ${
-              dailyGain >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            className={`text-xl sm:text-2xl font-mono font-semibold mt-1.5 tabular-nums ${
+              summary.dailyChange >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
-            {dailyGain >= 0 ? `+$${dailyGain.toFixed(2)}` : `-$${Math.abs(dailyGain).toFixed(2)}`}
+            {summary.dailyChange >= 0 ? '+' : '-'}$
+            {Math.abs(summary.dailyChange).toLocaleString(undefined, {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            })}
           </div>
-          <span className="text-[10px] text-zinc-500 font-mono block mt-0.5">Today&apos;s change</span>
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+            {t.portfolio.todaysChange}
+          </div>
         </div>
 
-        <div className="bg-zinc-900/40 border border-zinc-800/60 rounded-xl p-3 sm:p-4 flex flex-col justify-between col-span-2 md:col-span-1">
+        <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between transition-colors shadow-xs dark:shadow-none">
           <div>
-            <span className="text-zinc-300 text-xs font-medium block">Simulated Trades</span>
-            <span className="text-[10px] text-zinc-400">Add or rebalance holdings</span>
+            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+              {t.portfolio.simulatedTrades}
+            </span>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+              {t.portfolio.addOrRebalance}
+            </p>
           </div>
           <button
+            type="button"
             onClick={onOpenTradeModal}
-            className="mt-2 bg-zinc-100 hover:bg-white text-zinc-900 font-medium text-xs py-1.5 px-3 rounded-lg transition"
+            className="mt-3 w-full py-2 px-3 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:bg-zinc-800 dark:hover:bg-white text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
-            + Add Position
+            <Plus className="w-3.5 h-3.5" />
+            {t.portfolio.addPosition}
           </button>
         </div>
       </div>
 
-      {/* Allocation Spread */}
-      {allocations.length > 0 && (
-        <div className="bg-zinc-900/40 border border-zinc-800/50 rounded-xl p-3.5 sm:p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-300 font-medium">Asset Allocation</span>
-            <span className="text-zinc-500 font-mono text-[11px]">100% Total Spread</span>
+      {/* Allocation Bar */}
+      {summary.enriched.length > 0 && summary.totalValue > 0 && (
+        <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 transition-colors shadow-xs dark:shadow-none">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+              {t.portfolio.assetAllocation}
+            </span>
+            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+              {t.portfolio.totalSpread}
+            </span>
           </div>
-
-          <div className="w-full h-2 rounded-full overflow-hidden flex bg-zinc-800">
-            {allocations.map((a, i) => (
-              <div
-                key={a.symbol}
-                className={`${barColors[i % barColors.length]} h-full transition-all duration-300`}
-                style={{ width: `${a.pct}%` }}
-              />
-            ))}
+          <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-zinc-100 dark:bg-zinc-900">
+            {summary.enriched.map((item) => {
+              const pct = (item.value / summary.totalValue) * 100;
+              return (
+                <div
+                  key={item.id}
+                  className={`${item.colorClass} h-full transition-all`}
+                  style={{ width: `${Math.max(1, pct)}%` }}
+                  title={`${item.symbol}: ${pct.toFixed(1)}%`}
+                />
+              );
+            })}
           </div>
-
-          <div className="flex flex-wrap gap-2.5 sm:gap-4 text-[11px] font-mono pt-1">
-            {allocations.map((a, i) => (
-              <div key={a.symbol} className="flex items-center gap-1">
-                <span className={`w-2 h-2 rounded-full ${barColors[i % barColors.length]}`} />
-                <span className="text-zinc-200">{a.symbol}</span>
-                <span className="text-zinc-400">{a.pct.toFixed(1)}%</span>
-              </div>
-            ))}
+          <div className="flex flex-wrap gap-3 mt-3">
+            {summary.enriched.map((item) => {
+              const pct = (item.value / summary.totalValue) * 100;
+              return (
+                <div key={item.id} className="flex items-center gap-1.5 text-[11px]">
+                  <span className={`w-2 h-2 rounded-full ${item.colorClass}`} />
+                  <span className="font-mono font-medium text-zinc-800 dark:text-zinc-200">
+                    {item.symbol}
+                  </span>
+                  <span className="font-mono text-zinc-500 dark:text-zinc-400">
+                    {pct.toFixed(1)}%
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Holdings Container */}
-      <div className="border border-zinc-800/70 rounded-xl overflow-hidden bg-zinc-900/30">
-        <div className="p-3 border-b border-zinc-800/60 flex items-center justify-between">
-          <h3 className="font-medium text-white text-xs">Active Holdings</h3>
-          <span className="text-xs text-zinc-500 font-mono">{positions.length} items</span>
+      {/* Holdings List / Table */}
+      <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl overflow-hidden transition-colors shadow-xs dark:shadow-none">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800/80 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Briefcase className="w-4 h-4 text-zinc-600 dark:text-zinc-400" />
+            <h3 className="text-xs sm:text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              {t.portfolio.activeHoldings}
+            </h3>
+            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+              {positions.length} {t.portfolio.items}
+            </span>
+          </div>
+
+          {onResetDemo && (
+            <button
+              type="button"
+              onClick={onResetDemo}
+              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              {t.portfolio.resetDemo}
+            </button>
+          )}
         </div>
 
-        {/* MOBILE CARD VIEW (Optimized for Phones!) */}
-        <div className="block sm:hidden divide-y divide-zinc-800/40">
-          {positions.length === 0 && (
-            <div className="p-6 text-center space-y-2">
-              <p className="text-xs text-zinc-500">No active holdings in portfolio.</p>
+        {summary.enriched.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">{t.portfolio.empty}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenTradeModal}
+                className="px-3 py-1.5 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-medium cursor-pointer"
+              >
+                {t.portfolio.addPosition}
+              </button>
               {onResetDemo && (
                 <button
                   type="button"
                   onClick={onResetDemo}
-                  className="text-xs font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg transition"
+                  className="px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer"
                 >
-                  Reset Demo Portfolio
+                  {t.portfolio.resetDemo}
                 </button>
               )}
             </div>
-          )}
-          {positions.map((pos) => {
-            const stock = stocks[pos.symbol];
-            const currentPrice = stock ? stock.price : pos.buyPrice;
-            const marketVal = currentPrice * pos.shares;
-            const totalPositionCost = pos.buyPrice * pos.shares;
-            const pnl = marketVal - totalPositionCost;
-            const pnlPercent = totalPositionCost > 0 ? (pnl / totalPositionCost) * 100 : 0;
-            const isProfit = pnl >= 0;
-
-            return (
-              <div key={pos.id} className="p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div
-                    onClick={() => onSelectStock(pos.symbol)}
-                    className="cursor-pointer"
-                  >
-                    <span className="font-bold text-white text-sm font-mono mr-1.5">{pos.symbol}</span>
-                    <span className="text-zinc-400 text-xs">{stock?.name}</span>
-                  </div>
-                  <button
-                    onClick={() => handleDeletePosition(pos.id)}
-                    className="text-zinc-500 hover:text-rose-400 p-1"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
-                  <div className="bg-zinc-900/70 p-2 rounded border border-zinc-800/50">
-                    <span className="text-zinc-500 block text-[10px]">Position</span>
-                    <span className="text-zinc-200">{pos.shares} units @ ${pos.buyPrice.toFixed(2)}</span>
-                  </div>
-                  <div className="bg-zinc-900/70 p-2 rounded border border-zinc-800/50">
-                    <span className="text-zinc-500 block text-[10px]">Market Value</span>
-                    <span className="text-white font-semibold">${marketVal.toFixed(2)}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between text-xs font-mono pt-1">
-                  <span className="text-zinc-500 text-[11px]">Unrealized Return:</span>
-                  <span className={`font-semibold ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-                    {isProfit ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`} ({isProfit ? `+${pnlPercent.toFixed(1)}%` : `${pnlPercent.toFixed(1)}%`})
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* DESKTOP TABLE VIEW */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-xs font-mono">
-            <thead className="bg-zinc-900/70 text-zinc-400 border-b border-zinc-800/60">
-              <tr>
-                <th className="py-2.5 px-4 font-normal">Asset</th>
-                <th className="py-2.5 px-4 font-normal">Units</th>
-                <th className="py-2.5 px-4 font-normal">Avg Price</th>
-                <th className="py-2.5 px-4 font-normal">Current</th>
-                <th className="py-2.5 px-4 font-normal">Value</th>
-                <th className="py-2.5 px-4 font-normal">Unrealized P&amp;L</th>
-                <th className="py-2.5 px-4 font-normal text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/40">
-              {positions.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-8 px-4 text-center">
-                    <p className="text-xs text-zinc-500 font-sans mb-2">No active holdings in portfolio.</p>
-                    {onResetDemo && (
-                      <button
-                        type="button"
-                        onClick={onResetDemo}
-                        className="text-xs font-sans font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg transition"
-                      >
-                        Reset Demo Portfolio
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              )}
-              {positions.map((pos) => {
-                const stock = stocks[pos.symbol];
-                const currentPrice = stock ? stock.price : pos.buyPrice;
-                const marketVal = currentPrice * pos.shares;
-                const totalPositionCost = pos.buyPrice * pos.shares;
-                const pnl = marketVal - totalPositionCost;
-                const pnlPercent = totalPositionCost > 0 ? (pnl / totalPositionCost) * 100 : 0;
-                const isProfit = pnl >= 0;
-
-                return (
-                  <tr key={pos.id} className="hover:bg-zinc-800/30 transition">
-                    <td className="py-2.5 px-4">
-                      <div
-                        onClick={() => onSelectStock(pos.symbol)}
-                        className="cursor-pointer hover:underline flex items-center gap-2"
-                      >
-                        <span className="font-semibold text-white">{pos.symbol}</span>
-                        <span className="text-zinc-400 font-sans hidden sm:inline text-[11px]">
-                          {stock?.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-4 text-zinc-300">{pos.shares}</td>
-                    <td className="py-2.5 px-4 text-zinc-400">${pos.buyPrice.toFixed(2)}</td>
-                    <td className="py-2.5 px-4 text-zinc-200">${currentPrice.toFixed(2)}</td>
-                    <td className="py-2.5 px-4 text-white font-medium">${marketVal.toFixed(2)}</td>
-                    <td className="py-2.5 px-4">
-                      <span className={`font-medium ${isProfit ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {isProfit ? `+$${pnl.toFixed(2)}` : `-$${Math.abs(pnl).toFixed(2)}`}
-                        <span className="text-[10px] ml-1 opacity-80">({isProfit ? `+${pnlPercent.toFixed(1)}%` : `${pnlPercent.toFixed(1)}%`})</span>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800/70">
+              {summary.enriched.map((item) => (
+                <div key={item.id} className="p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => onSelectStock(item.symbol)}
+                      className="flex items-center gap-2 text-left cursor-pointer"
+                    >
+                      <span className="font-mono text-sm font-semibold text-zinc-900 dark:text-white">
+                        {item.symbol}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={() => handleDeletePosition(pos.id)}
-                        className="text-zinc-600 hover:text-rose-400 transition"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </td>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(item.id)}
+                      className="text-zinc-400 hover:text-rose-500 transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      {item.shares} {t.portfolio.unitsLabel} ${item.buyPrice.toFixed(2)}
+                    </span>
+                    <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums">
+                      ${item.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1 border-t border-zinc-100 dark:border-zinc-800/60">
+                    <span className="text-zinc-500 dark:text-zinc-400">
+                      {t.portfolio.unrealizedReturn}
+                    </span>
+                    <span
+                      className={`font-mono font-medium tabular-nums ${
+                        item.pnl >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {item.pnl >= 0 ? '+' : '-'}${Math.abs(item.pnl).toFixed(2)} (
+                      {item.pnlPct >= 0 ? '+' : ''}
+                      {item.pnlPct.toFixed(2)}%)
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800/80 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 bg-zinc-50/70 dark:bg-zinc-900/40">
+                    <th className="py-2.5 px-5">{t.portfolio.colAsset}</th>
+                    <th className="py-2.5 px-4 text-right">{t.portfolio.colUnits}</th>
+                    <th className="py-2.5 px-4 text-right">{t.portfolio.colAvgPrice}</th>
+                    <th className="py-2.5 px-4 text-right">{t.portfolio.colCurrent}</th>
+                    <th className="py-2.5 px-4 text-right">{t.portfolio.colValue}</th>
+                    <th className="py-2.5 px-4 text-right">{t.portfolio.colUnrealizedPnl}</th>
+                    <th className="py-2.5 px-5 text-right">{t.portfolio.colAction}</th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-xs">
+                  {summary.enriched.map((item) => (
+                    <tr
+                      key={item.id}
+                      className="hover:bg-zinc-50/80 dark:hover:bg-zinc-900/40 transition-colors"
+                    >
+                      <td className="py-3 px-5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectStock(item.symbol)}
+                          className="flex items-center gap-2 hover:underline text-left cursor-pointer"
+                        >
+                          <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
+                            {item.symbol}
+                          </span>
+                          <span className="text-zinc-500 dark:text-zinc-400 truncate max-w-[160px]">
+                            {item.name}
+                          </span>
+                        </button>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-zinc-700 dark:text-zinc-300 tabular-nums">
+                        {item.shares}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-zinc-600 dark:text-zinc-400 tabular-nums">
+                        ${item.buyPrice.toFixed(2)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-zinc-900 dark:text-zinc-100 tabular-nums">
+                        ${item.currentPrice.toFixed(2)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                        ${item.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                      <td
+                        className={`py-3 px-4 text-right font-mono font-medium tabular-nums ${
+                          item.pnl >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {item.pnl >= 0 ? '+' : '-'}${Math.abs(item.pnl).toFixed(2)} (
+                        {item.pnlPct >= 0 ? '+' : ''}
+                        {item.pnlPct.toFixed(2)}%)
+                      </td>
+                      <td className="py-3 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleRemove(item.id)}
+                          className="p-1.5 rounded-md text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
-};
+}

@@ -3,150 +3,165 @@
 import React, { useState } from 'react';
 import { StockData } from '../data/stocks';
 import { Star } from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
+import { translateSector } from '../lib/i18n';
 
 interface WatchlistProps {
-  stocks: Record<string, StockData>;
+  stocks: StockData[];
   selectedSymbol: string;
   onSelectStock: (symbol: string) => void;
   starredSymbols: string[];
-  toggleStar: (symbol: string) => void;
-  searchFilter: string;
+  onToggleStar: (symbol: string) => void;
+  searchFilter?: string;
 }
 
-export const Watchlist: React.FC<WatchlistProps> = ({
+export default function Watchlist({
   stocks,
   selectedSymbol,
   onSelectStock,
   starredSymbols,
-  toggleStar,
-  searchFilter
-}) => {
-  const [filterTab, setFilterTab] = useState<'all' | 'starred' | 'gainers'>('all');
+  onToggleStar,
+  searchFilter = '',
+}: WatchlistProps) {
+  const { lang, t } = usePreferences();
+  const [filter, setFilter] = useState<'all' | 'starred' | 'gainers'>('all');
 
-  const stockList = Object.values(stocks);
-
-  const filtered = stockList.filter((s) => {
-    const matchesSearch =
-      s.symbol.toLowerCase().includes(searchFilter.toLowerCase()) ||
-      s.name.toLowerCase().includes(searchFilter.toLowerCase());
-
-    if (!matchesSearch) return false;
-
-    if (filterTab === 'starred') {
-      return starredSymbols.includes(s.symbol);
-    }
-    if (filterTab === 'gainers') {
-      return s.changePercent > 0;
+  const q = searchFilter.trim().toLowerCase();
+  const filteredStocks = stocks.filter((stock) => {
+    if (filter === 'starred' && !starredSymbols.includes(stock.symbol)) return false;
+    if (filter === 'gainers' && stock.changePercent <= 0) return false;
+    if (q) {
+      return (
+        stock.symbol.toLowerCase().includes(q) ||
+        stock.name.toLowerCase().includes(q)
+      );
     }
     return true;
   });
 
   return (
-    <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-4 flex flex-col h-full">
-      {/* Header & Minimalist Segment */}
-      <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-zinc-800/60">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-zinc-200 uppercase tracking-wider font-mono">
-            Assets
+    <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl flex flex-col h-full overflow-hidden transition-colors shadow-xs dark:shadow-none">
+      {/* Header & Controls */}
+      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800/80 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            {t.watchlist.title}
           </span>
-          <span className="text-[10px] text-zinc-400 font-mono">
-            ({filtered.length})
+          <span className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 tabular-nums">
+            {stocks.length}
           </span>
         </div>
 
-        <div className="flex items-center bg-zinc-900 border border-zinc-800/80 p-0.5 rounded-lg text-[11px]">
+        <div className="grid grid-cols-3 gap-1 bg-zinc-100 dark:bg-zinc-900 p-0.5 rounded-lg border border-zinc-200 dark:border-zinc-800/70">
           <button
-            onClick={() => setFilterTab('all')}
-            className={`px-2 py-0.5 rounded transition ${
-              filterTab === 'all' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400 hover:text-zinc-200'
+            type="button"
+            onClick={() => setFilter('all')}
+            className={`py-1 px-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate ${
+              filter === 'all'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
-            All
+            {t.common.all}
           </button>
           <button
-            onClick={() => setFilterTab('starred')}
-            className={`px-2 py-0.5 rounded transition ${
-              filterTab === 'starred' ? 'bg-zinc-800 text-amber-300 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+            type="button"
+            onClick={() => setFilter('starred')}
+            className={`py-1 px-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate ${
+              filter === 'starred'
+                ? 'bg-white dark:bg-zinc-800 text-amber-600 dark:text-amber-300 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
-            Watchlist
+            {t.common.watchlist}
           </button>
           <button
-            onClick={() => setFilterTab('gainers')}
-            className={`px-2 py-0.5 rounded transition ${
-              filterTab === 'gainers' ? 'bg-zinc-800 text-emerald-400 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+            type="button"
+            onClick={() => setFilter('gainers')}
+            className={`py-1 px-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer truncate ${
+              filter === 'gainers'
+                ? 'bg-white dark:bg-zinc-800 text-emerald-600 dark:text-emerald-400 shadow-xs'
+                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
-            Gainers
+            {t.common.gainers}
           </button>
         </div>
       </div>
 
-      {/* Stock List Items */}
-      <div className="space-y-1 overflow-y-auto max-h-[580px] pr-1">
-        {filtered.map((stock) => {
-          const isSelected = stock.symbol === selectedSymbol;
-          const isStarred = starredSymbols.includes(stock.symbol);
-          const isUp = stock.changePercent >= 0;
-
-          return (
-            <div
-              key={stock.symbol}
-              onClick={() => onSelectStock(stock.symbol)}
-              className={`group flex items-center justify-between p-2 rounded-lg cursor-pointer transition border ${
-                isSelected
-                  ? 'bg-zinc-800/90 border-zinc-700/80 shadow-sm'
-                  : 'bg-transparent hover:bg-zinc-800/40 border-transparent'
-              }`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleStar(stock.symbol);
-                  }}
-                  className="text-zinc-600 hover:text-amber-400 transition"
-                >
-                  <Star
-                    size={13}
-                    className={isStarred ? 'fill-amber-400 text-amber-400' : 'group-hover:text-zinc-400'}
-                  />
-                </button>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-zinc-100 text-xs font-mono">{stock.symbol}</span>
-                    <span className="text-[11px] text-zinc-400 truncate max-w-[85px] sm:max-w-[110px]">
-                      {stock.name}
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-zinc-400 block truncate">{stock.sector}</span>
-                </div>
-              </div>
-
-              {/* Price & Change */}
-              <div className="text-right flex-shrink-0">
-                <div className="font-mono font-medium text-xs text-zinc-100">
-                  ${stock.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </div>
-                <div
-                  className={`text-[10px] font-mono font-medium ${
-                    isUp ? 'text-emerald-400' : 'text-rose-400'
-                  }`}
-                >
-                  {isUp ? `+${stock.changePercent.toFixed(2)}%` : `${stock.changePercent.toFixed(2)}%`}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-
-        {filtered.length === 0 && (
-          <div className="text-center py-8 text-zinc-500 text-xs">
-            No assets match current criteria.
+      {/* Asset List */}
+      <div className="flex-1 overflow-y-auto divide-y divide-zinc-100 dark:divide-zinc-800/50">
+        {filteredStocks.length === 0 ? (
+          <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">
+            {t.watchlist.empty}
           </div>
+        ) : (
+          filteredStocks.map((stock) => {
+            const isSelected = stock.symbol === selectedSymbol;
+            const isStarred = starredSymbols.includes(stock.symbol);
+            const isPositive = stock.changePercent >= 0;
+
+            return (
+              <div
+                key={stock.symbol}
+                onClick={() => onSelectStock(stock.symbol)}
+                className={`px-4 py-3 flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                  isSelected
+                    ? 'bg-zinc-100 dark:bg-zinc-900 border-l-2 border-l-zinc-900 dark:border-l-zinc-100'
+                    : 'hover:bg-zinc-50 dark:hover:bg-zinc-900/50 border-l-2 border-l-transparent'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleStar(stock.symbol);
+                    }}
+                    className="text-zinc-400 dark:text-zinc-600 hover:text-amber-500 dark:hover:text-amber-400 transition-colors cursor-pointer shrink-0"
+                    aria-label={`Toggle star ${stock.symbol}`}
+                  >
+                    <Star
+                      size={13}
+                      className={isStarred ? 'fill-amber-400 text-amber-400' : ''}
+                    />
+                  </button>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        {stock.symbol}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 dark:text-zinc-500 truncate max-w-[90px]">
+                        {stock.name}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-zinc-500 dark:text-zinc-500 truncate mt-0.5">
+                      {translateSector(stock.sector, lang)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div className="font-mono text-xs font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+                    ${stock.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </div>
+                  <div
+                    className={`font-mono text-[11px] font-medium tabular-nums ${
+                      isPositive
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {isPositive ? '+' : ''}
+                    {stock.changePercent.toFixed(2)}%
+                  </div>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
     </div>
   );
-};
+}

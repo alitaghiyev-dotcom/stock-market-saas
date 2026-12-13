@@ -1,428 +1,493 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { StockData } from '../data/stocks';
-import { BarChart3, LineChart } from 'lucide-react';
+import { BarChart2, TrendingUp } from 'lucide-react';
+import { usePreferences } from '../context/PreferencesContext';
 
 interface StockChartProps {
   stock: StockData;
-  timeframe: '1D' | '1W' | '1M' | '1Y';
-  setTimeframe: (tf: '1D' | '1W' | '1M' | '1Y') => void;
-  isLiveTicking: boolean;
+  timeframe?: '1D' | '1W' | '1M' | '1Y';
+  setTimeframe?: (tf: '1D' | '1W' | '1M' | '1Y') => void;
+  isLiveTicking?: boolean;
 }
 
-export const StockChart: React.FC<StockChartProps> = ({
+type Timeframe = '1D' | '1W' | '1M' | '1Y';
+type ChartMode = 'area' | 'candle';
+
+export default function StockChart({
   stock,
-  timeframe,
-  setTimeframe,
-  isLiveTicking
-}) => {
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const [chartMode, setChartMode] = useState<'area' | 'candle'>('area');
-  const [showMA, setShowMA] = useState<boolean>(true);
-  const [showVolume, setShowVolume] = useState<boolean>(true);
+  timeframe: controlledTimeframe,
+  setTimeframe: onChangeTimeframe,
+}: StockChartProps) {
+  const { theme, t } = usePreferences();
+  const isDark = theme === 'dark';
 
-  const data = useMemo(() => stock.history[timeframe] || [], [stock.history, timeframe]);
+  const [internalTimeframe, setInternalTimeframe] = useState<Timeframe>('1D');
+  const timeframe = controlledTimeframe ?? internalTimeframe;
+  const setTimeframe = onChangeTimeframe ?? setInternalTimeframe;
+  const [chartMode, setChartMode] = useState<ChartMode>('area');
+  const [showMa20, setShowMa20] = useState(true);
+  const [showVolume, setShowVolume] = useState(true);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
 
-  // Calculate min and range for Y-axis scaling
-  const { minPrice, priceRange, isPositive } = useMemo(() => {
-    if (data.length === 0) {
-      return { minPrice: 0, priceRange: 100, isPositive: stock.change >= 0 };
+  const rawPoints = useMemo(() => {
+    const tfData = stock.history?.[timeframe];
+    if (tfData && tfData.length > 0) return tfData;
+    return stock.history?.['1D'] || [];
+  }, [stock.history, timeframe]);
+
+  const metrics = useMemo(() => {
+    if (rawPoints.length === 0) {
+      return {
+        minPrice: stock.price * 0.98,
+        maxPrice: stock.price * 1.02,
+        maxVol: 1,
+        firstPrice: stock.price,
+        lastPrice: stock.price,
+      };
     }
-    const prices = data.map((d) => d.price);
-    const min = Math.min(...prices);
-    const max = Math.max(...prices);
-    const range = max - min || Math.max(max * 0.02, 1);
-    const firstPrice = data[0].price;
-    const lastPrice = data[data.length - 1].price;
+
+    const prices: number[] = [];
+    let maxVol = 0;
+    for (const pt of rawPoints) {
+      prices.push(pt.price);
+      if (pt.ma20 !== undefined) prices.push(pt.ma20);
+      if (pt.volume > maxVol) maxVol = pt.volume;
+    }
+
+    const minP = Math.min(...prices);
+    const maxP = Math.max(...prices);
+    const pad = Math.max((maxP - minP) * 0.14, stock.price * 0.004);
+
     return {
-      minPrice: min - range * 0.05,
-      priceRange: range * 1.1,
-      isPositive: timeframe === '1D' ? stock.change >= 0 : lastPrice >= firstPrice
+      minPrice: minP - pad,
+      maxPrice: maxP + pad,
+      maxVol: maxVol || 1,
+      firstPrice: rawPoints[0].price,
+      lastPrice: rawPoints[rawPoints.length - 1].price,
     };
-  }, [data, timeframe, stock.change]);
-
-  const maxVolume = useMemo(() => {
-    return Math.max(...data.map((d) => d.volume), 1);
-  }, [data]);
-
-  const safeHoverIndex =
-    hoverIndex !== null && data.length > 0
-      ? Math.max(0, Math.min(hoverIndex, data.length - 1))
-      : null;
+  }, [rawPoints, stock.price]);
 
   const activePoint =
-    safeHoverIndex !== null
-      ? data[safeHoverIndex]
-      : data.length > 0
-      ? data[data.length - 1]
-      : undefined;
-  const startPoint = data[0];
+    hoveredIdx !== null && rawPoints[hoveredIdx]
+      ? rawPoints[hoveredIdx]
+      : rawPoints[rawPoints.length - 1];
 
-  const isDefaultIntraday = safeHoverIndex === null && timeframe === '1D';
-  const displayPrice = isDefaultIntraday ? stock.price : (activePoint?.price ?? stock.price);
-  const currentDiff = isDefaultIntraday
-    ? stock.change
-    : activePoint && startPoint
-    ? activePoint.price - startPoint.price
-    : stock.change;
-  const currentDiffPercent = isDefaultIntraday
-    ? stock.changePercent
-    : activePoint && startPoint && startPoint.price > 0
-    ? (currentDiff / startPoint.price) * 100
-    : stock.changePercent;
+  const displayPrice = activePoint ? activePoint.price : stock.price;
+  const refOpen = metrics.firstPrice || stock.open || stock.price;
+  const periodChange = displayPrice - refOpen;
+  const periodChangePct = refOpen > 0 ? (periodChange / refOpen) * 100 : stock.changePercent;
+  const isPositive = timeframe === '1D' && hoveredIdx === null ? stock.changePercent >= 0 : periodChange >= 0;
 
-  const width = 800;
-  const height = 320;
-  const chartHeight = 250;
+  const shownChange = timeframe === '1D' && hoveredIdx === null ? stock.change : periodChange;
+  const shownPct = timeframe === '1D' && hoveredIdx === null ? stock.changePercent : periodChangePct;
 
-  const points = useMemo(() => {
-    return data.map((d, i) => {
-      const x = data.length > 1 ? (i / (data.length - 1)) * width : width / 2;
-      const y = chartHeight - ((d.price - minPrice) / priceRange) * chartHeight;
-      const maY = d.ma20 !== undefined ? chartHeight - ((d.ma20 - minPrice) / priceRange) * chartHeight : null;
-      return { x, y, maY, ...d };
-    });
-  }, [data, minPrice, priceRange]);
+  // SVG coordinate helpers (viewBox 800 x 300)
+  const W = 800;
+  const H = 300;
+  const padTop = 18;
+  const padBottom = showVolume ? 56 : 24;
+  const chartH = H - padTop - padBottom;
+  const padLeft = 10;
+  const padRight = 10;
+  const plotW = W - padLeft - padRight;
 
-  const pathD = useMemo(() => {
-    if (points.length === 0) return '';
-    return points.reduce((acc, curr, idx) => {
-      if (idx === 0) return `M ${curr.x} ${curr.y}`;
-      return `${acc} L ${curr.x} ${curr.y}`;
-    }, '');
-  }, [points]);
-
-  const maPathD = useMemo(() => {
-    const valid = points.filter((p) => p.maY !== null);
-    if (valid.length === 0) return '';
-    return valid.reduce((acc, curr, idx) => {
-      if (idx === 0) return `M ${curr.x} ${curr.maY}`;
-      return `${acc} L ${curr.x} ${curr.maY}`;
-    }, '');
-  }, [points]);
-
-  const areaD = useMemo(() => {
-    if (points.length === 0) return '';
-    const first = points[0];
-    const last = points[points.length - 1];
-    return `${pathD} L ${last.x} ${chartHeight} L ${first.x} ${chartHeight} Z`;
-  }, [pathD, points, chartHeight]);
-
-  const primaryColor = isPositive ? '#22c55e' : '#f43f5e';
-  const gradientId = `chartGrad-${stock.symbol.replace(/[^a-zA-Z0-9_-]/g, '')}`;
-
-  const updateHoverFromClientX = (clientX: number, rect: DOMRect) => {
-    if (data.length === 0 || rect.width <= 0) return;
-    const mouseX = Math.max(0, Math.min(clientX - rect.left, rect.width));
-    const ratio = mouseX / rect.width;
-    const idx = data.length > 1 ? Math.round(ratio * (data.length - 1)) : 0;
-    setHoverIndex(Math.max(0, Math.min(idx, data.length - 1)));
+  const getX = (idx: number) => {
+    if (rawPoints.length <= 1) return padLeft + plotW / 2;
+    return padLeft + (idx / (rawPoints.length - 1)) * plotW;
   };
 
+  const getY = (price: number) => {
+    const span = metrics.maxPrice - metrics.minPrice || 1;
+    const ratio = (price - metrics.minPrice) / span;
+    return padTop + chartH - ratio * chartH;
+  };
+
+  const linePath = useMemo(() => {
+    if (rawPoints.length === 0) return '';
+    return rawPoints
+      .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${getX(i).toFixed(2)} ${getY(pt.price).toFixed(2)}`)
+      .join(' ');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawPoints, metrics, showVolume]);
+
+  const areaPath = useMemo(() => {
+    if (rawPoints.length === 0) return '';
+    const bottomY = padTop + chartH;
+    const firstX = getX(0).toFixed(2);
+    const lastX = getX(rawPoints.length - 1).toFixed(2);
+    return `${linePath} L ${lastX} ${bottomY} L ${firstX} ${bottomY} Z`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linePath, rawPoints.length, chartH]);
+
+  const ma20Path = useMemo(() => {
+    const pts = rawPoints
+      .map((pt, i) => ({ pt, i }))
+      .filter((item) => item.pt.ma20 !== undefined);
+    if (pts.length < 2) return '';
+    return pts
+      .map((item, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(item.i).toFixed(2)} ${getY(item.pt.ma20 as number).toFixed(2)}`)
+      .join(' ');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawPoints, metrics, showVolume]);
+
+  const candles = useMemo(() => {
+    return rawPoints.map((pt, i) => {
+      const prevPrice = i > 0 ? rawPoints[i - 1].price : stock.open || pt.price;
+      const open = prevPrice;
+      const close = pt.price;
+      const spread = Math.max(Math.abs(close - open) * 0.45, pt.price * 0.0018);
+      const high = Math.max(open, close) + spread;
+      const low = Math.min(open, close) - spread * 0.85;
+      return { open, close, high, low, up: close >= open };
+    });
+  }, [rawPoints, stock.open]);
+
+  const handlePointerPosition = (clientX: number) => {
+    if (!svgRef.current || rawPoints.length === 0) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const relX = Math.max(0, Math.min(1, (clientX - rect.left) / (rect.width || 1)));
+    const idx = Math.round(relX * (rawPoints.length - 1));
+    setHoveredIdx(Math.max(0, Math.min(rawPoints.length - 1, idx)));
+  };
+
+  const accentHex = isPositive
+    ? isDark
+      ? '#10b981'
+      : '#059669'
+    : isDark
+      ? '#f43f5e'
+      : '#e11d48';
+  const gridHex = isDark ? '#27272a' : '#e4e4e7';
+  const crosshairHex = isDark ? '#52525b' : '#a1a1aa';
+
+  const priceTicks = [
+    metrics.maxPrice,
+    metrics.minPrice + (metrics.maxPrice - metrics.minPrice) * 0.66,
+    metrics.minPrice + (metrics.maxPrice - metrics.minPrice) * 0.33,
+    metrics.minPrice,
+  ];
+
+  const gradId = `chart-grad-${stock.symbol.replace(/[^a-zA-Z0-9]/g, '')}-${theme}`;
+
   return (
-    <div className="bg-[#121215] border border-zinc-800/70 rounded-xl p-3.5 sm:p-5 relative overflow-hidden">
-      {/* Chart Top Controls - Responsive Wrap */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3 sm:mb-4 pb-3 border-b border-zinc-800/60">
-        <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap">
-          <div className="flex items-baseline gap-2">
-            <span className="text-xl sm:text-3xl font-semibold tracking-tight text-white font-mono">
-              ${displayPrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+    <div className="bg-white dark:bg-[#121215] border border-zinc-200 dark:border-zinc-800/80 rounded-xl p-4 sm:p-5 flex flex-col justify-between transition-colors shadow-xs dark:shadow-none">
+      {/* Top Price & Controls Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+        <div>
+          <div className="flex items-baseline gap-2.5 flex-wrap">
+            <span className="text-2xl sm:text-3xl font-mono font-semibold text-zinc-900 dark:text-white tracking-tight tabular-nums">
+              ${displayPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
-            <div
-              className={`flex items-center gap-0.5 font-mono text-[11px] sm:text-xs font-medium ${
-                currentDiff >= 0 ? 'text-emerald-400' : 'text-rose-400'
+            <span
+              className={`text-xs sm:text-sm font-mono font-medium tabular-nums ${
+                isPositive
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
               }`}
             >
-              <span>{currentDiff >= 0 ? `+${currentDiff.toFixed(2)}` : currentDiff.toFixed(2)}</span>
-              <span>({currentDiffPercent >= 0 ? `+${currentDiffPercent.toFixed(2)}` : currentDiffPercent.toFixed(2)}%)</span>
-            </div>
+              {shownChange >= 0 ? '+' : ''}
+              {shownChange.toFixed(2)} ({shownPct >= 0 ? '+' : ''}
+              {shownPct.toFixed(2)}%)
+            </span>
+            {activePoint && (
+              <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+                {hoveredIdx !== null ? activePoint.time : t.common.live}
+              </span>
+            )}
           </div>
-          {safeHoverIndex !== null && activePoint && (
-            <span className="text-[10px] text-zinc-300 font-mono bg-zinc-800 px-1.5 py-0.5 rounded">
-              {activePoint.time}
-            </span>
-          )}
-          {isLiveTicking && safeHoverIndex === null && (
-            <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400 font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              LIVE
-            </span>
-          )}
         </div>
 
-        {/* Minimal Indicators & Timeframes - Touch Friendly */}
-        <div className="flex items-center justify-between sm:justify-end gap-1.5 text-xs overflow-x-auto no-scrollbar">
-          <div className="flex items-center gap-1">
+        {/* Controls */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Line vs Candle */}
+          <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
             <button
-              onClick={() => setShowMA(!showMA)}
-              className={`px-2 py-0.5 sm:py-1 rounded font-mono text-[10px] sm:text-[11px] transition ${
-                showMA ? 'bg-zinc-800 text-amber-300 font-medium' : 'text-zinc-500 hover:text-zinc-300'
+              type="button"
+              onClick={() => setChartMode('area')}
+              title={t.chart.lineTitle}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                chartMode === 'area'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
-              MA20
+              <TrendingUp className="w-3.5 h-3.5" />
             </button>
-
             <button
-              onClick={() => setShowVolume(!showVolume)}
-              className={`px-2 py-0.5 sm:py-1 rounded font-mono text-[10px] sm:text-[11px] transition ${
-                showVolume ? 'bg-zinc-800 text-zinc-200 font-medium' : 'text-zinc-500 hover:text-zinc-300'
+              type="button"
+              onClick={() => setChartMode('candle')}
+              title={t.chart.candleTitle}
+              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                chartMode === 'candle'
+                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
-              VOL
+              <BarChart2 className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="h-3 w-px bg-zinc-800 mx-0.5" />
+          {/* MA20 & VOL Overlays */}
+          <button
+            type="button"
+            onClick={() => setShowMa20((prev) => !prev)}
+            className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium border transition-colors cursor-pointer ${
+              showMa20
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/60 text-amber-700 dark:text-amber-300'
+                : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400'
+            }`}
+          >
+            {t.chart.ma20}
+          </button>
 
-          {/* Timeframe Controls */}
-          <div className="flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5">
-            {(['1D', '1W', '1M', '1Y'] as const).map((tf) => (
+          <button
+            type="button"
+            onClick={() => setShowVolume((prev) => !prev)}
+            className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium border transition-colors cursor-pointer ${
+              showVolume
+                ? 'bg-zinc-900 dark:bg-zinc-800 border-zinc-900 dark:border-zinc-700 text-white dark:text-zinc-100'
+                : 'bg-zinc-100 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400'
+            }`}
+          >
+            {t.chart.volBtn}
+          </button>
+
+          {/* Timeframes */}
+          <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
+            {(['1D', '1W', '1M', '1Y'] as Timeframe[]).map((tf) => (
               <button
                 key={tf}
-                onClick={() => setTimeframe(tf)}
-                className={`px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-medium rounded transition ${
+                type="button"
+                onClick={() => {
+                  setTimeframe(tf);
+                  setHoveredIdx(null);
+                }}
+                className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium transition-colors cursor-pointer ${
                   timeframe === tf
-                    ? 'bg-zinc-800 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 {tf}
               </button>
             ))}
           </div>
-
-          {/* Mode */}
-          <div className="flex bg-zinc-900 border border-zinc-800 rounded-lg p-0.5">
-            <button
-              onClick={() => setChartMode('area')}
-              className={`p-1 rounded transition ${
-                chartMode === 'area' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-              title="Line Chart"
-            >
-              <LineChart size={13} />
-            </button>
-            <button
-              onClick={() => setChartMode('candle')}
-              className={`p-1 rounded transition ${
-                chartMode === 'candle' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-              title="Candlestick Chart"
-            >
-              <BarChart3 size={13} />
-            </button>
-          </div>
         </div>
       </div>
 
-      {/* Main SVG Canvas - Dynamic height on mobile */}
-      <div
-        className="relative w-full h-[220px] sm:h-[300px] select-none cursor-crosshair touch-pan-y"
-        onMouseLeave={() => setHoverIndex(null)}
-        onTouchEnd={() => setHoverIndex(null)}
-        onMouseMove={(e) => updateHoverFromClientX(e.clientX, e.currentTarget.getBoundingClientRect())}
-        onTouchMove={(e) => {
-          if (e.touches.length > 0) {
-            updateHoverFromClientX(e.touches[0].clientX, e.currentTarget.getBoundingClientRect());
-          }
-        }}
-      >
-        {/* Crisp HTML Price Level Reference Labels */}
-        <div className="pointer-events-none absolute inset-x-0 top-0" style={{ height: `${(chartHeight / height) * 100}%` }}>
-          {[0.25, 0.5, 0.75].map((pct) => {
-            const price = minPrice + priceRange * pct;
-            return (
-              <span
-                key={pct}
-                className="absolute right-1 -translate-y-full text-[10px] font-mono text-zinc-500 leading-none pb-0.5"
-                style={{ top: `${(1 - pct) * 100}%` }}
-              >
-                ${price.toFixed(2)}
-              </span>
-            );
-          })}
-        </div>
+      {/* SVG Plot Area with crisp HTML Right Y-Axis */}
+      <div className="relative h-64 sm:h-72 w-full select-none flex">
+        <div className="relative flex-1 h-full">
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${W} ${H}`}
+            preserveAspectRatio="none"
+            className="w-full h-full touch-pan-y cursor-crosshair"
+            onMouseMove={(e) => handlePointerPosition(e.clientX)}
+            onMouseLeave={() => setHoveredIdx(null)}
+            onTouchMove={(e) => {
+              if (e.touches[0]) handlePointerPosition(e.touches[0].clientX);
+            }}
+            onTouchEnd={() => setHoveredIdx(null)}
+          >
+            <defs>
+              <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={accentHex} stopOpacity={isDark ? 0.28 : 0.2} />
+                <stop offset="100%" stopColor={accentHex} stopOpacity={0} />
+              </linearGradient>
+            </defs>
 
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className="w-full h-full overflow-visible"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={primaryColor} stopOpacity={0.16} />
-              <stop offset="85%" stopColor={primaryColor} stopOpacity={0.0} />
-            </linearGradient>
-            <pattern id="grid" width="80" height="40" patternUnits="userSpaceOnUse">
-              <path d="M 80 0 L 0 0 0 40" fill="none" stroke="#27272a" strokeWidth="0.5" strokeOpacity="0.4" vectorEffect="non-scaling-stroke" />
-            </pattern>
-          </defs>
-
-          <rect width={width} height={chartHeight} fill="url(#grid)" />
-
-          {/* Reference Price Lines */}
-          {[0.25, 0.5, 0.75].map((pct) => {
-            const y = chartHeight - pct * chartHeight;
-            return (
-              <line
-                key={pct}
-                x1="0"
-                y1={y}
-                x2={width}
-                y2={y}
-                stroke="#27272a"
-                strokeDasharray="2 3"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
-
-          {/* Volume bars in lower section */}
-          {showVolume &&
-            points.map((p, i) => {
-              const barHeight = (p.volume / maxVolume) * 40;
-              const barY = height - barHeight;
-              const barWidth = Math.max(2, (width / Math.max(points.length, 1)) * 0.55);
+            {/* Horizontal Gridlines */}
+            {priceTicks.map((tickVal, idx) => {
+              const y = getY(tickVal);
               return (
-                <rect
-                  key={i}
-                  x={p.x - barWidth / 2}
-                  y={barY}
-                  width={barWidth}
-                  height={barHeight}
-                  fill={i > 0 && points[i].price >= points[i - 1].price ? '#22c55e' : '#f43f5e'}
-                  opacity={safeHoverIndex === i ? 0.7 : 0.22}
-                  rx={0.5}
+                <line
+                  key={idx}
+                  x1={padLeft}
+                  y1={y}
+                  x2={W - padRight}
+                  y2={y}
+                  stroke={gridHex}
+                  strokeWidth={1}
+                  strokeDasharray="3 4"
                 />
               );
             })}
 
-          {/* Area Mode */}
-          {chartMode === 'area' ? (
-            <>
-              {areaD && <path d={areaD} fill={`url(#${gradientId})`} />}
-              {pathD && (
+            {/* Volume Histogram */}
+            {showVolume &&
+              rawPoints.map((pt, i) => {
+                const barW = Math.max(2, (plotW / Math.max(rawPoints.length, 1)) * 0.58);
+                const x = getX(i) - barW / 2;
+                const barMaxH = 34;
+                const h = Math.max(2, (pt.volume / metrics.maxVol) * barMaxH);
+                const y = H - 6 - h;
+                const prev = i > 0 ? rawPoints[i - 1].price : pt.price;
+                const upBar = pt.price >= prev;
+                return (
+                  <rect
+                    key={`vol-${i}`}
+                    x={x}
+                    y={y}
+                    width={barW}
+                    height={h}
+                    rx={1}
+                    fill={
+                      upBar
+                        ? isDark
+                          ? 'rgba(16,185,129,0.28)'
+                          : 'rgba(5,150,105,0.25)'
+                        : isDark
+                          ? 'rgba(244,63,94,0.28)'
+                          : 'rgba(225,29,72,0.25)'
+                    }
+                  />
+                );
+              })}
+
+            {/* Area / Line Mode */}
+            {chartMode === 'area' && linePath && (
+              <>
+                <path d={areaPath} fill={`url(#${gradId})`} />
                 <path
-                  d={pathD}
+                  d={linePath}
                   fill="none"
-                  stroke={primaryColor}
-                  strokeWidth="2"
+                  stroke={accentHex}
+                  strokeWidth={2.2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
                 />
-              )}
-            </>
-          ) : (
-            points.map((p, i) => {
-              const prev = i > 0 ? points[i - 1] : p;
-              const isGreen = p.price >= prev.price;
-              const openY = prev.y;
-              const closeY = p.y;
-              const candleTop = Math.min(openY, closeY);
-              const candleHeight = Math.max(2.5, Math.abs(openY - closeY));
-              const wickTop = Math.max(10, candleTop - 6);
-              const wickBottom = Math.min(chartHeight - 5, candleTop + candleHeight + 6);
-              return (
-                <g key={i}>
-                  <line
-                    x1={p.x}
-                    y1={wickTop}
-                    x2={p.x}
-                    y2={wickBottom}
-                    stroke={isGreen ? '#22c55e' : '#f43f5e'}
-                    strokeWidth="1"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  <rect
-                    x={p.x - 3.5}
-                    y={candleTop}
-                    width={7}
-                    height={candleHeight}
-                    fill={isGreen ? '#22c55e' : '#f43f5e'}
-                    rx={0.5}
-                  />
-                </g>
-              );
-            })
-          )}
+              </>
+            )}
 
-          {/* Moving Average */}
-          {showMA && maPathD && (
-            <path
-              d={maPathD}
-              fill="none"
-              stroke="#f59e0b"
-              strokeWidth="1.4"
-              strokeDasharray="3 3"
-              opacity={0.8}
-              vectorEffect="non-scaling-stroke"
-            />
-          )}
+            {/* Candlestick Mode */}
+            {chartMode === 'candle' &&
+              candles.map((c, i) => {
+                const x = getX(i);
+                const yHigh = getY(c.high);
+                const yLow = getY(c.low);
+                const yOpen = getY(c.open);
+                const yClose = getY(c.close);
+                const bodyTop = Math.min(yOpen, yClose);
+                const bodyH = Math.max(2.5, Math.abs(yClose - yOpen));
+                const bodyW = Math.max(3, Math.min(12, (plotW / Math.max(rawPoints.length, 1)) * 0.55));
+                const color = c.up
+                  ? isDark
+                    ? '#10b981'
+                    : '#059669'
+                  : isDark
+                    ? '#f43f5e'
+                    : '#e11d48';
 
-          {/* Crosshair */}
-          {safeHoverIndex !== null && points[safeHoverIndex] && (
-            <g>
-              <line
-                x1={points[safeHoverIndex].x}
-                y1="0"
-                x2={points[safeHoverIndex].x}
-                y2={height}
-                stroke="#52525b"
-                strokeDasharray="2 2"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-              <line
-                x1="0"
-                y1={points[safeHoverIndex].y}
-                x2={width}
-                y2={points[safeHoverIndex].y}
-                stroke="#52525b"
-                strokeDasharray="2 2"
-                strokeWidth="1"
-                vectorEffect="non-scaling-stroke"
-              />
-              <circle
-                cx={points[safeHoverIndex].x}
-                cy={points[safeHoverIndex].y}
-                r="4"
-                fill={primaryColor}
-                stroke="#121215"
-                strokeWidth="2"
-                vectorEffect="non-scaling-stroke"
-              />
-            </g>
-          )}
-        </svg>
+                return (
+                  <g key={`c-${i}`}>
+                    <line x1={x} y1={yHigh} x2={x} y2={yLow} stroke={color} strokeWidth={1.3} />
+                    <rect
+                      x={x - bodyW / 2}
+                      y={bodyTop}
+                      width={bodyW}
+                      height={bodyH}
+                      rx={1}
+                      fill={color}
+                    />
+                  </g>
+                );
+              })}
 
-        <div className="absolute bottom-0 left-0 right-0 flex justify-between text-[10px] text-zinc-500 font-mono px-1">
-          <span>{data[0]?.time}</span>
-          <span>{data[data.length - 1]?.time}</span>
+            {/* MA20 Overlay */}
+            {showMa20 && ma20Path && (
+              <path
+                d={ma20Path}
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth={1.6}
+                strokeDasharray="4 3"
+              />
+            )}
+
+            {/* Active Crosshair */}
+            {hoveredIdx !== null && rawPoints[hoveredIdx] && (
+              <g>
+                <line
+                  x1={getX(hoveredIdx)}
+                  y1={padTop}
+                  x2={getX(hoveredIdx)}
+                  y2={padTop + chartH}
+                  stroke={crosshairHex}
+                  strokeWidth={1}
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1={padLeft}
+                  y1={getY(rawPoints[hoveredIdx].price)}
+                  x2={W - padRight}
+                  y2={getY(rawPoints[hoveredIdx].price)}
+                  stroke={crosshairHex}
+                  strokeWidth={1}
+                  strokeDasharray="3 3"
+                />
+                <circle
+                  cx={getX(hoveredIdx)}
+                  cy={getY(rawPoints[hoveredIdx].price)}
+                  r={4.5}
+                  fill={accentHex}
+                  stroke={isDark ? '#09090b' : '#ffffff'}
+                  strokeWidth={2}
+                />
+              </g>
+            )}
+          </svg>
+        </div>
+
+        {/* Crisp HTML Y-Axis Labels */}
+        <div className="w-14 sm:w-16 flex flex-col justify-between py-3 pl-2 text-right font-mono text-[10px] text-zinc-400 dark:text-zinc-500 tabular-nums shrink-0">
+          {priceTicks.map((tick, idx) => (
+            <span key={idx}>
+              ${tick >= 1000 ? tick.toFixed(0) : tick.toFixed(2)}
+            </span>
+          ))}
         </div>
       </div>
 
-      {/* Chart Footer Stats - Mobile 2x2 grid */}
-      <div className="mt-2.5 pt-2.5 border-t border-zinc-800/60 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+      {/* Footer Session OHLCV Summary */}
+      <div className="mt-3 pt-3 border-t border-zinc-200 dark:border-zinc-800/70 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div>
-          <span className="text-zinc-500 block text-[10px]">Open</span>
-          <span className="font-mono text-zinc-200 text-[11px] sm:text-xs">${stock.open.toFixed(2)}</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+            {t.chart.open}
+          </span>
+          <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+            ${stock.open.toFixed(2)}
+          </span>
         </div>
         <div>
-          <span className="text-zinc-500 block text-[10px]">High</span>
-          <span className="font-mono text-zinc-200 text-[11px] sm:text-xs">${stock.high.toFixed(2)}</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+            {t.chart.high}
+          </span>
+          <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400 tabular-nums">
+            ${stock.high.toFixed(2)}
+          </span>
         </div>
         <div>
-          <span className="text-zinc-500 block text-[10px]">Low</span>
-          <span className="font-mono text-zinc-200 text-[11px] sm:text-xs">${stock.low.toFixed(2)}</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+            {t.chart.low}
+          </span>
+          <span className="font-mono font-medium text-rose-600 dark:text-rose-400 tabular-nums">
+            ${stock.low.toFixed(2)}
+          </span>
         </div>
         <div>
-          <span className="text-zinc-500 block text-[10px]">Vol</span>
-          <span className="font-mono text-zinc-200 text-[11px] sm:text-xs">{stock.volume}</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
+            {t.chart.vol}
+          </span>
+          <span className="font-mono font-medium text-zinc-900 dark:text-zinc-100 tabular-nums">
+            {stock.volume}
+          </span>
         </div>
       </div>
     </div>
   );
-};
+}
