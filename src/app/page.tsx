@@ -12,6 +12,7 @@ import AiAnalyst from '../components/AiAnalyst';
 import AiSignalsHub from '../components/AiSignalsHub';
 import PortfolioTracker, { Position } from '../components/PortfolioTracker';
 import QuickOrderPanel, { TradeOrderPayload } from '../components/QuickOrderPanel';
+import ProCheckoutModal from '../components/ProCheckoutModal';
 import ProWelcomeModal from '../components/ProWelcomeModal';
 import AlertModal, { PriceAlert } from '../components/AlertModal';
 import AuthModal, { UserProfile, PlanTier, AuthFlowMode } from '../components/AuthModal';
@@ -70,6 +71,7 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState('');
   const [isAlertModalOpen, setIsAlertModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isProCheckoutOpen, setIsProCheckoutOpen] = useState(false);
   const [isProWelcomeOpen, setIsProWelcomeOpen] = useState(false);
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
   const [searchInitialCategory, setSearchInitialCategory] = useState<'all' | AssetCategory>('all');
@@ -94,6 +96,66 @@ export default function Home() {
   const pendingPlanRef = useRef<PlanTier | undefined>(undefined);
   const pendingSymbolRef = useRef<string | undefined>(undefined);
   const explicitSignInRef = useRef(false);
+  const navRestoredRef = useRef(false);
+
+  // Restore last viewMode & activeTab from URL query params or localStorage so browser refresh keeps current page
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlView = params.get('view');
+      const urlTab = params.get('tab');
+      const validTabs: WorkspaceTab[] = ['terminal', 'portfolio', 'ai', 'news', 'pricing'];
+
+      let nextView: 'landing' | 'app' | null =
+        urlView === 'app' || urlView === 'landing' ? urlView : null;
+      let nextTab: WorkspaceTab | null =
+        urlTab && validTabs.includes(urlTab as WorkspaceTab) ? (urlTab as WorkspaceTab) : null;
+
+      if (!nextView || !nextTab) {
+        const raw = window.localStorage.getItem('pulsetrade_nav_state');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { viewMode?: string; activeTab?: string };
+          if (!nextView && (parsed.viewMode === 'app' || parsed.viewMode === 'landing')) {
+            nextView = parsed.viewMode;
+          }
+          if (!nextTab && parsed.activeTab && validTabs.includes(parsed.activeTab as WorkspaceTab)) {
+            nextTab = parsed.activeTab as WorkspaceTab;
+          }
+        }
+      }
+
+      Promise.resolve().then(() => {
+        if (nextView) setViewMode(nextView);
+        if (nextTab) setActiveTab(nextTab);
+        navRestoredRef.current = true;
+      });
+    } catch {
+      navRestoredRef.current = true;
+    }
+  }, []);
+
+  // Keep URL query params & localStorage synchronized with viewMode & activeTab
+  useEffect(() => {
+    if (typeof window === 'undefined' || !navRestoredRef.current) return;
+    try {
+      window.localStorage.setItem(
+        'pulsetrade_nav_state',
+        JSON.stringify({ viewMode, activeTab })
+      );
+      const url = new URL(window.location.href);
+      if (viewMode === 'app') {
+        url.searchParams.set('view', 'app');
+        url.searchParams.set('tab', activeTab);
+      } else {
+        url.searchParams.delete('view');
+        url.searchParams.delete('tab');
+      }
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    } catch {
+      // ignore history errors
+    }
+  }, [viewMode, activeTab]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -129,6 +191,7 @@ export default function Home() {
         setPlanExpiresAt(null);
         setAlerts([]);
         setStarredSymbols(DEFAULT_STARTER_WATCHLIST);
+        setViewMode('landing');
         setHydrated(true);
         return;
       }
@@ -523,26 +586,43 @@ export default function Home() {
     setSelectedSymbol(upper);
   };
 
-  const handleSelectPlan = (plan: PlanTier) => {
-    const normalized: PlanTier = plan === 'starter' ? 'starter' : 'pro';
-    setActivePlan(normalized);
+  const isPro = activePlan === 'pro' || activePlan === 'enterprise';
 
-    if (normalized === 'pro') {
-      const nowIso = new Date().toISOString();
-      const expiryIso = new Date(Date.now() + 30 * 86400000).toISOString();
-      setPlanStartedAt(nowIso);
-      setPlanExpiresAt(expiryIso);
-      setIsProWelcomeOpen(true);
-      showToast(
-        lang === 'tr'
-          ? 'Tebrikler! 30 günlük Pro Trader demo aboneliğiniz aktifleşti.'
-          : 'Congratulations! Your 30-day Pro Trader demo is now active.'
-      );
-    } else {
-      setPlanStartedAt(null);
-      setPlanExpiresAt(null);
-      showToast(`${t.terminal.toastPlanSwitched} ${t.authModal.planStarter}`);
+  const openProCheckout = () => {
+    if (!userProfile.signedIn) {
+      openSignup('pro');
+      return;
     }
+    setIsProCheckoutOpen(true);
+  };
+
+  const handleActivateProDemo = () => {
+    const nowIso = new Date().toISOString();
+    const expiryIso = new Date(Date.now() + 30 * 86400000).toISOString();
+    setActivePlan('pro');
+    setPlanStartedAt(nowIso);
+    setPlanExpiresAt(expiryIso);
+    setIsProCheckoutOpen(false);
+    setIsProWelcomeOpen(true);
+    showToast(
+      lang === 'tr'
+        ? 'Tebrikler! 30 günlük Pro Trader demo aboneliğiniz aktifleşti.'
+        : 'Congratulations! Your 30-day Pro Trader demo is now active.'
+    );
+  };
+
+  const handleSelectPlan = (plan: PlanTier) => {
+    if (plan === 'pro' || plan === 'enterprise') {
+      openProCheckout();
+      return;
+    }
+    setActivePlan('starter');
+    setPlanStartedAt(null);
+    setPlanExpiresAt(null);
+    if (timeframe === '15M') {
+      setTimeframe('1D');
+    }
+    showToast(`${t.terminal.toastPlanSwitched} ${t.authModal.planStarter}`);
   };
 
   const handleExecuteOrder = (order: TradeOrderPayload) => {
@@ -970,6 +1050,8 @@ export default function Home() {
                   timeframe={timeframe}
                   setTimeframe={setTimeframe}
                   isLiveTicking={dataSource.startsWith('live')}
+                  isPro={isPro}
+                  onRequirePro={openProCheckout}
                 />
 
                 {/* Binance-Style Spot Buy / Sell Panel */}
@@ -1014,7 +1096,12 @@ export default function Home() {
 
               {/* Right Column: Market Intelligence */}
               <div className="lg:col-span-12 xl:col-span-3">
-                <AiAnalyst key={`${currentStock.symbol}-${lang}`} stock={currentStock} />
+                <AiAnalyst
+                  key={`${currentStock.symbol}-${lang}`}
+                  stock={currentStock}
+                  isPro={isPro}
+                  onRequirePro={openProCheckout}
+                />
               </div>
             </div>
 
@@ -1061,6 +1148,8 @@ export default function Home() {
           <AiSignalsHub
             stocks={stocks}
             selectedSymbol={selectedSymbol}
+            isPro={isPro}
+            onRequirePro={openProCheckout}
             onSelectSymbol={(sym) => setSelectedSymbol(sym)}
             onOpenInTerminal={(sym) => {
               setSelectedSymbol(sym);
@@ -1092,6 +1181,15 @@ export default function Home() {
         )}
       </main>
 
+      {/* Pro Trader Realistic Checkout Flow Modal */}
+      <ProCheckoutModal
+        isOpen={isProCheckoutOpen}
+        onClose={() => setIsProCheckoutOpen(false)}
+        userEmail={userProfile.email}
+        userDisplayName={userProfile.displayName}
+        onConfirmActivation={handleActivateProDemo}
+      />
+
       {/* Pro Trader Welcome & Feature Tour Modal */}
       <ProWelcomeModal
         isOpen={isProWelcomeOpen}
@@ -1109,6 +1207,8 @@ export default function Home() {
           stocks={stocks}
           initialSymbol={selectedSymbol}
           alerts={alerts}
+          isPro={isPro}
+          onRequirePro={openProCheckout}
           onAddAlert={(newAlert) => {
             setAlerts((prev) => [newAlert, ...prev]);
             const condLabel = newAlert.condition === 'above' ? t.alertModal.above : t.alertModal.below;

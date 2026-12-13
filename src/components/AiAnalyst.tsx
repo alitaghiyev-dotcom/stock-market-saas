@@ -12,12 +12,16 @@ import {
   RefreshCw,
   CheckCircle2,
   ShieldAlert,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
 import { getLocalizedBaselineInsight, translateSentiment } from '../lib/i18n';
 
 interface AiAnalystProps {
   stock: StockData;
+  isPro?: boolean;
+  onRequirePro?: () => void;
 }
 
 interface ChatMessage {
@@ -25,8 +29,9 @@ interface ChatMessage {
   text: string;
 }
 
-export default function AiAnalyst({ stock }: AiAnalystProps) {
+export default function AiAnalyst({ stock, isPro = true, onRequirePro }: AiAnalystProps) {
   const { lang, t } = usePreferences();
+  const isTr = lang === 'tr';
 
   const [tab, setTab] = useState<'thesis' | 'targets' | 'copilot'>('thesis');
   const [insight, setInsight] = useState<StockData['aiInsight']>(() =>
@@ -225,13 +230,14 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
           <button
             type="button"
             onClick={() => setTab('copilot')}
-            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`py-1 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer inline-flex items-center justify-center gap-1 ${
               tab === 'copilot'
                 ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
                 : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
             }`}
           >
-            {t.ai.tabCopilot}
+            {!isPro && <Lock className="w-2.5 h-2.5 text-amber-500" />}
+            <span>{t.ai.tabCopilot}</span>
           </button>
         </div>
       </div>
@@ -332,7 +338,35 @@ export default function AiAnalyst({ stock }: AiAnalystProps) {
           </div>
         )}
 
-        {tab === 'copilot' && (
+        {tab === 'copilot' && !isPro && (
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-4 space-y-3 min-h-[260px]">
+            <div className="w-10 h-10 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="space-y-1 max-w-[240px]">
+              <h4 className="text-xs font-semibold text-zinc-900 dark:text-white">
+                {isTr ? 'AI Copilot — Pro Trader Özelliği' : 'AI Copilot — Pro Trader Feature'}
+              </h4>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                {isTr
+                  ? `${stock.symbol} hakkında canlı soru-cevap ve derin yapay zeka yorumu için Pro Trader 30 günlük ücretsiz demoyu aktifleştirin.`
+                  : `Activate the free 30-day Pro Trader demo to unlock live interactive AI Copilot Q&A for ${stock.symbol}.`}
+              </p>
+            </div>
+            {onRequirePro && (
+              <button
+                type="button"
+                onClick={onRequirePro}
+                className="px-3.5 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 hover:opacity-90 text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isTr ? 'Pro Trader\'a Geç' : 'Upgrade to Pro Trader'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {tab === 'copilot' && isPro && (
           <div className="flex flex-col flex-1 min-h-[260px]">
             {/* Suggested Quick Prompts */}
             <div className="flex flex-wrap gap-1.5 mb-3">

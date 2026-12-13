@@ -249,7 +249,8 @@ User Question: ${question}`;
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: {
                 temperature: 0.3,
-                maxOutputTokens: 600,
+                maxOutputTokens: 700,
+                ...(isAnalysisMode ? { responseMimeType: 'application/json' } : {}),
               },
             }),
           }

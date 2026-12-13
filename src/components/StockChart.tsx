@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { StockData } from '../data/stocks';
 import { formatAssetPrice, getPriceDecimals } from '../data/marketCatalog';
-import { BarChart2, TrendingUp } from 'lucide-react';
+import { BarChart2, TrendingUp, Lock } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
 
 interface StockChartProps {
@@ -11,6 +11,8 @@ interface StockChartProps {
   timeframe?: '15M' | '1D' | '1W' | '1M' | '1Y';
   setTimeframe?: (tf: '15M' | '1D' | '1W' | '1M' | '1Y') => void;
   isLiveTicking?: boolean;
+  isPro?: boolean;
+  onRequirePro?: () => void;
 }
 
 type Timeframe = '15M' | '1D' | '1W' | '1M' | '1Y';
@@ -20,6 +22,8 @@ export default function StockChart({
   stock,
   timeframe: controlledTimeframe,
   setTimeframe: onChangeTimeframe,
+  isPro = true,
+  onRequirePro,
 }: StockChartProps) {
   const { theme, t } = usePreferences();
   const isDark = theme === 'dark';
@@ -260,23 +264,34 @@ export default function StockChart({
 
           {/* Timeframes */}
           <div className="flex items-center bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-0.5">
-            {(['15M', '1D', '1W', '1M', '1Y'] as Timeframe[]).map((tf) => (
-              <button
-                key={tf}
-                type="button"
-                onClick={() => {
-                  setTimeframe(tf);
-                  setHoveredIdx(null);
-                }}
-                className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium transition-colors cursor-pointer ${
-                  timeframe === tf
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {tf}
-              </button>
-            ))}
+            {(['15M', '1D', '1W', '1M', '1Y'] as Timeframe[]).map((tf) => {
+              const locked = tf === '15M' && !isPro;
+              return (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => {
+                    if (locked) {
+                      onRequirePro?.();
+                      return;
+                    }
+                    setTimeframe(tf);
+                    setHoveredIdx(null);
+                  }}
+                  title={locked ? 'Pro Trader' : undefined}
+                  className={`px-2 py-1 rounded-md text-[11px] font-mono font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                    timeframe === tf && !locked
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                      : locked
+                        ? 'text-zinc-400 dark:text-zinc-500 hover:text-emerald-600 dark:hover:text-emerald-400'
+                        : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {locked && <Lock className="w-2.5 h-2.5" />}
+                  <span>{tf}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

@@ -7,7 +7,7 @@ import {
   formatAssetPrice,
   getPriceDecimals,
 } from '../data/marketCatalog';
-import { X, Bell, Trash2, CheckCircle2 } from 'lucide-react';
+import { X, Bell, Trash2, CheckCircle2, Lock, Sparkles } from 'lucide-react';
 import { usePreferences } from '../context/PreferencesContext';
 import { translateCategoryLabel } from '../lib/i18n';
 
@@ -26,20 +26,28 @@ interface AlertModalProps {
   stocks: Record<string, StockData>;
   initialSymbol?: string;
   alerts: PriceAlert[];
+  isPro?: boolean;
+  onRequirePro?: () => void;
   onAddAlert: (alert: PriceAlert) => void;
   onDeleteAlert: (id: string) => void;
 }
+
+const BASIC_ALERT_LIMIT = 2;
 
 export default function AlertModal({
   isOpen,
   onClose,
   stocks,
-  initialSymbol = 'NVDA',
+  initialSymbol = 'BTC',
   alerts,
+  isPro = true,
+  onRequirePro,
   onAddAlert,
   onDeleteAlert,
 }: AlertModalProps) {
   const { lang, t } = usePreferences();
+  const isTr = lang === 'tr';
+  const reachedBasicLimit = !isPro && alerts.length >= BASIC_ALERT_LIMIT;
 
   const stockList = Object.values(stocks);
   const startSym = stocks[initialSymbol] ? initialSymbol : stockList[0]?.symbol || 'NVDA';
@@ -70,6 +78,11 @@ export default function AlertModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (reachedBasicLimit) {
+      onClose();
+      onRequirePro?.();
+      return;
+    }
     if (!isValid || !selectedStock) return;
 
     onAddAlert({
@@ -110,6 +123,38 @@ export default function AlertModal({
         </div>
 
         {/* Create Alert Form */}
+        {reachedBasicLimit ? (
+          <div className="p-5 border-b border-zinc-200 dark:border-zinc-800 space-y-3 text-center bg-zinc-50 dark:bg-zinc-900/50">
+            <div className="w-9 h-9 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 flex items-center justify-center mx-auto">
+              <Lock className="w-4 h-4" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-zinc-900 dark:text-white">
+                {isTr
+                  ? 'Basic Plan Alarm Limiti Doldu (2/2)'
+                  : 'Basic Plan Alert Limit Reached (2/2)'}
+              </div>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {isTr
+                  ? 'Sınırsız fiyat alarmı oluşturmak için 30 günlük ücretsiz Pro Trader demosuna geçin veya mevcut bir alarmı silin.'
+                  : 'Upgrade to the free 30-day Pro Trader demo for unlimited alerts, or remove an existing alert.'}
+              </p>
+            </div>
+            {onRequirePro && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRequirePro();
+                }}
+                className="px-4 py-2 rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isTr ? 'Pro Trader\'a Geç' : 'Upgrade to Pro Trader'}</span>
+              </button>
+            )}
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs border-b border-zinc-200 dark:border-zinc-800">
           <div>
             <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1.5">
@@ -198,6 +243,7 @@ export default function AlertModal({
             {t.alertModal.createBtn}
           </button>
         </form>
+        )}
 
         {/* Active Alerts List */}
         <div className="p-5 max-h-60 overflow-y-auto space-y-2.5">
