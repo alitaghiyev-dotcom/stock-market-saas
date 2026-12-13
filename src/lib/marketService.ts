@@ -52,7 +52,7 @@ const INDEX_SYMBOLS: {
 ];
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36';
-const CACHE_TTL_MS = 12_000;
+const CACHE_TTL_MS = 3_000;
 const stockCache = new Map<string, { expires: number; data: StockData }>();
 
 let erCache: { expires: number; rates: Record<string, number> } | null = null;
