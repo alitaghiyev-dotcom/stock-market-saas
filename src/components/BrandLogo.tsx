@@ -18,36 +18,55 @@ const SIZE_MAP = {
 export function BrandMark({ className = 'w-7 h-7' }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 32 32"
+      viewBox="0 0 40 40"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
       aria-hidden="true"
     >
-      {/* Adaptive Swiss Squircle Container */}
+      {/* Container */}
       <rect
-        width="32"
-        height="32"
-        rx="7.5"
-        className="fill-zinc-950 dark:fill-zinc-50 transition-colors"
+        width="40"
+        height="40"
+        rx="10"
+        className="fill-zinc-950 dark:fill-zinc-900 stroke-zinc-950 dark:stroke-zinc-800 transition-colors"
+        strokeWidth="1"
       />
-      {/* Architectural P Monogram */}
-      <path
-        d="M9.5 23.2V9.2H16.2C18.95 9.2 20.8 10.85 20.8 13.35C20.8 15.85 18.95 17.5 16.2 17.5H9.5"
-        className="stroke-white dark:stroke-zinc-950 transition-colors"
-        strokeWidth="2.55"
+      {/* Left Candle */}
+      <rect x="9.5" y="21" width="4.5" height="9" rx="1.5" fill="#FAFAFA" opacity="0.45" />
+      <line
+        x1="11.75"
+        y1="18"
+        x2="11.75"
+        y2="32"
+        stroke="#FAFAFA"
+        strokeWidth="1.6"
         strokeLinecap="round"
-        strokeLinejoin="round"
+        opacity="0.45"
       />
-      {/* Precision Ascending Market Pulse */}
-      <path
-        d="M14.6 22.8L18.1 19.4L20.3 21.2L24.1 16.4"
+      {/* Mid Candle */}
+      <rect x="17.75" y="15.5" width="4.5" height="11.5" rx="1.5" fill="#FAFAFA" opacity="0.82" />
+      <line
+        x1="20"
+        y1="12"
+        x2="20"
+        y2="30"
+        stroke="#FAFAFA"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        opacity="0.82"
+      />
+      {/* Breakout Tall Emerald Candle */}
+      <rect x="26" y="10" width="4.5" height="14" rx="1.5" fill="#10B981" />
+      <line
+        x1="28.25"
+        y1="7"
+        x2="28.25"
+        y2="27.5"
         stroke="#10B981"
-        strokeWidth="2.25"
+        strokeWidth="1.6"
         strokeLinecap="round"
-        strokeLinejoin="round"
       />
-      <circle cx="24.1" cy="16.4" r="1.45" fill="#10B981" />
     </svg>
   );
 }
@@ -66,8 +85,8 @@ export default function BrandLogo({
       {showWordmark && (
         <span className="inline-flex items-baseline gap-1.5">
           <span className={`${s.text} tracking-[-0.03em] leading-none`}>
-            <span className="font-semibold text-zinc-950 dark:text-white">Pulse</span>
-            <span className="font-medium text-zinc-500 dark:text-zinc-400">Trade</span>
+            <span className="font-bold text-zinc-950 dark:text-white">Pulse</span>
+            <span className="font-normal text-zinc-500 dark:text-zinc-400">Trade</span>
           </span>
           {suffix && (
             <span className="hidden xl:inline text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
