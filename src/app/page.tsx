@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { INITIAL_STOCKS, MARKET_INDICES, StockData, AssetCategory } from '../data/stocks';
-import { ASSET_CATEGORIES, formatAssetPrice } from '../data/marketCatalog';
+import { ASSET_CATEGORIES, formatAssetPrice, getPriceDecimals } from '../data/marketCatalog';
+import { connectLiveMarketStream, LiveTick } from '../lib/liveStream';
 import Navbar, { WorkspaceTab } from '../components/Navbar';
 import TickerTape, { IndexQuote } from '../components/TickerTape';
 import StockChart from '../components/StockChart';
@@ -71,6 +72,7 @@ export default function Home() {
   const [authInitialFlow, setAuthInitialFlow] = useState<AuthFlowMode>('signin');
   const [authPreselectedPlan, setAuthPreselectedPlan] = useState<PlanTier | undefined>(undefined);
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
   const [dataSource, setDataSource] = useState<string>('connecting...');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [positions, setPositions] = useState<Position[]>([]);
@@ -331,7 +333,90 @@ export default function Home() {
     [evaluateAlerts]
   );
 
-  // Initial load + 20s real-time polling after hydration
+  // Apply sub-second WebSocket trade ticks directly to state & active 1D chart
+  const applyLiveTicks = useCallback(
+    (ticks: LiveTick[]) => {
+      if (ticks.length === 0) return;
+
+      setStocks((prev) => {
+        let changed = false;
+        const next = { ...prev };
+
+        for (const tick of ticks) {
+          const existing = prev[tick.symbol];
+          if (!existing) continue;
+          const dec = getPriceDecimals(existing, tick.price);
+          const nextPrice = Number(tick.price.toFixed(dec));
+          if (nextPrice === existing.price) continue;
+
+          changed = true;
+          const baseOpen = existing.open > 0 ? existing.open : existing.price;
+          const nextChange = Number((nextPrice - baseOpen).toFixed(dec));
+          const nextPct =
+            baseOpen > 0 ? Number(((nextChange / baseOpen) * 100).toFixed(2)) : existing.changePercent;
+          const nextHigh = Math.max(existing.high, nextPrice);
+          const nextLow = existing.low > 0 ? Math.min(existing.low, nextPrice) : nextPrice;
+
+          const cur1D = existing.history['1D'] || [];
+          const next1D =
+            cur1D.length > 0
+              ? [
+                  ...cur1D.slice(0, -1),
+                  {
+                    ...cur1D[cur1D.length - 1],
+                    price: nextPrice,
+                  },
+                ]
+              : cur1D;
+
+          next[tick.symbol] = {
+            ...existing,
+            price: nextPrice,
+            change: nextChange,
+            changePercent: nextPct,
+            high: nextHigh,
+            low: nextLow,
+            history: {
+              ...existing.history,
+              '1D': next1D,
+            },
+          };
+        }
+
+        if (changed) {
+          evaluateAlerts(next);
+          return next;
+        }
+        return prev;
+      });
+
+      const btcTick = ticks.find((tk) => tk.symbol === 'BTC');
+      if (btcTick) {
+        setIndices((prev) =>
+          prev.map((idx) =>
+            idx.targetSymbol === 'BTC'
+              ? {
+                  ...idx,
+                  value: `$${btcTick.price.toLocaleString('en-US', {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}`,
+                }
+              : idx
+          )
+        );
+      }
+    },
+    [evaluateAlerts]
+  );
+
+  // Real-time sub-second WebSocket stream (Bitstamp public trade feed — 24/7)
+  useEffect(() => {
+    const disconnect = connectLiveMarketStream(applyLiveTicks, setWsConnected);
+    return disconnect;
+  }, [applyLiveTicks]);
+
+  // Initial load + 10s full-catalog market polling
   useEffect(() => {
     if (!hydrated) return;
     let cancelled = false;
@@ -342,22 +427,26 @@ export default function Home() {
     };
 
     runSync();
-    const timer = setInterval(runSync, 20000);
+    const timer = setInterval(runSync, 10000);
     return () => {
       cancelled = true;
       clearInterval(timer);
     };
   }, [hydrated, syncAllMarkets]);
 
-  // Fetch live candles whenever selected symbol or timeframe changes
+  // Fast 4s live polling for the active symbol + immediate fetch on symbol/timeframe change
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const runActiveFetch = async () => {
       if (cancelled) return;
       await fetchSymbolTimeframe(selectedSymbol, timeframe);
-    })();
+    };
+
+    runActiveFetch();
+    const fastTimer = setInterval(runActiveFetch, 4000);
     return () => {
       cancelled = true;
+      clearInterval(fastTimer);
     };
   }, [selectedSymbol, timeframe, fetchSymbolTimeframe]);
 
@@ -676,8 +765,15 @@ export default function Home() {
                       </>
                     )}
                     <span className="text-zinc-400 dark:text-zinc-600">•</span>
-                    <span className="font-mono text-[10px] sm:text-[11px] uppercase">
-                      {dataSource.startsWith('live') ? t.common.liveFeed : dataSource}
+                    <span className="font-mono text-[10px] sm:text-[11px] uppercase inline-flex items-center gap-1">
+                      {wsConnected && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      )}
+                      {wsConnected
+                        ? `${t.common.liveFeed} · WS`
+                        : dataSource.startsWith('live')
+                        ? t.common.liveFeed
+                        : dataSource}
                     </span>
                   </div>
                 </div>
